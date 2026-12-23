@@ -1,10 +1,10 @@
 # 声屿 · SoundHub
 
-**[直接下载声屿 1.2 APK](https://github.com/brandonRong/SoundHub/releases/download/v1.2/SoundHub-1.2-public.apk)**　·　[版本说明与校验值](https://github.com/brandonRong/SoundHub/releases/tag/v1.2)　·　[下载离线图文指南](https://github.com/brandonRong/SoundHub/releases/download/v1.2/SoundHub-1.2-guide.html)
+**[在 GitCode 反馈](https://gitcode.com/brandonRong/SoundHub/issues)**　·　[在 GitHub 反馈](https://github.com/brandonRong/SoundHub/issues)　·　[使用与构建](SOUNDHUB.md)　·　[发行记录](https://github.com/brandonRong/SoundHub/releases)
 
-声屿 1.2 是基于 [PairFree v0.31.0](https://github.com/Omega-Destroyer/PairFree/tree/v0.31.0) 的中文 Android 蓝牙控制台。首页放着六副耳机和两台音箱，点设备进入控制，点图片换图，长按卡片查看型号说明或原厂应用入口。Android 12 起可用，界面针对一加 13 的屏幕尺寸做了适配。
+声屿 1.3 是基于 [PairFree v0.31.0](https://github.com/Omega-Destroyer/PairFree/tree/v0.31.0) 的中文 Android 蓝牙控制台。首页放着六副耳机和两台音箱，点设备进入控制，点图片换图，长按卡片查看型号说明或原厂应用入口。Android 12 起可用，界面针对一加 13 的屏幕尺寸做了适配。
 
-[使用与构建](SOUNDHUB.md) · [反馈问题](https://github.com/brandonRong/SoundHub/issues/new) · [上游变更](https://github.com/Omega-Destroyer/PairFree/compare/v0.31.0...main) · [许可](LICENSE)
+项目源码　[GitCode](https://gitcode.com/brandonRong/SoundHub) · [GitHub](https://github.com/brandonRong/SoundHub) · [上游变更](https://github.com/Omega-Destroyer/PairFree/compare/v0.31.0...main) · [许可](LICENSE)
 
 <img src="docs/soundhub/home.png" width="318" alt="声屿公开构建的八张设备卡片，当前输出和电量来自模拟数据">
 
@@ -30,9 +30,12 @@
 
 ## 日志反馈
 
-点首页「日志反馈」，描述问题，选择是否附上最近记录，预览后再打开 GitHub。**提交的 Issue 对所有人公开。** 打开预填链接时，浏览器和 GitHub 会收到草稿。不要写入姓名、地址、账号、序列号或其他隐私信息。也可以只在本机复制、导出、暂停或清空日志。
+从首页进入「日志反馈」，描述问题，勾选或取消「附上最近的连接与操作记录」，选择平台后点「预览反馈」。**提交的 Issue 公开可见。** 请先删去姓名、联系方式、设备地址、别名、序列号和其他隐私信息。
 
-应用不申请联网权限，没有自动上传或后台更新功能。公开收集反馈的唯一位置是 [SoundHub Issues](https://github.com/brandonRong/SoundHub/issues)。
+- **GitCode（默认）**　点「复制并打开 GitCode」。在网页中登录，填写标题，粘贴正文，核对后提交。可附最近 80 条本机事件。打开网页的网址不带日志。
+- **GitHub**　点「打开 GitHub」预填标题和正文。浏览器和 GitHub 会收到草稿，链接可能留在历史记录中。超长时只保留最新的完整事件，数量以预览为准。
+
+每次只打开所选平台，两边独立接收反馈。无需重复提交。遇到网络问题可以先复制或导出日志。应用无联网权限，不自动上传。专业诊断报告与日常反馈分开处理，请勿公开原始系统报告。
 
 ## 构建与维护
 

@@ -306,7 +306,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
         val app = getApplication<Application>()
         val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
         val phone = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
-        return UnlistedReport.text(missing.device, missing.verdict, "SoundHub $version", phone, ISSUES, hub.lastScan?.text())
+        return UnlistedReport.text(missing.device, missing.verdict, "SoundHub $version", phone, GITCODE_ISSUES, hub.lastScan?.text())
     }
 
     /**
@@ -317,7 +317,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
         val attempt = (connection.status.value as? LinkStatus.Failed)?.attempt ?: return null
         val app = getApplication<Application>()
         val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
-        return ConnectionReport.text(ConnectionReport.Attempt(attempt.name, listOf("App" to "SoundHub $version") + attempt.facts, attempt.steps), ISSUES)
+        return ConnectionReport.text(ConnectionReport.Attempt(attempt.name, listOf("App" to "SoundHub $version") + attempt.facts, attempt.steps), GITCODE_ISSUES)
     }
 
     /**
@@ -329,7 +329,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
         val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
         val device = (connection.status.value as? LinkStatus.Connected)?.device
         val date = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").format(LocalDateTime.now(ZoneOffset.UTC))
-        val info = ReportInfo(device, version, date, ISSUES, connection.platform)
+        val info = ReportInfo(device, version, date, GITCODE_ISSUES, connection.platform)
         val report = connection.driver?.report(info) ?: SoundpeatsDriver.plainReport(info, connection.lastReplies, connection.state.value)
         return report + connection.diagnosticsReport(detail)
     }
@@ -445,9 +445,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
         val first = (named.map { it.second.timeMicros }).minOrNull()
         return buildString {
             appendLine("PairFree recording from the official app")
-            appendLine("Paste this whole report into a new issue at")
-            appendLine("$ISSUES so this model's controls and")
-            appendLine("equalizer can be added. It holds no names, addresses or other personal data.")
+            appendLine("Review the report for identifying details before posting it publicly.")
+            appendLine("SoundHub feedback: $GITCODE_ISSUES or $ISSUES")
             appendLine()
             appendLine("Model:     ${captureModel(done)}")
             appendLine("App:       SoundHub $version")
@@ -526,6 +525,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
 
     private companion object {
         const val KEY_LAST = WidgetTargets.LAST
+        const val GITCODE_ISSUES = io.github.omegadestroyer.pairfree.island.FeedbackReport.GITCODE_ISSUES
         const val ISSUES = io.github.omegadestroyer.pairfree.island.FeedbackReport.ISSUES
 
         /** GitHub refuses links much longer than this; a longer report is pasted instead. */

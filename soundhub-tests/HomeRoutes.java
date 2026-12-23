@@ -139,7 +139,7 @@ public class HomeRoutes {
  }
  @Test public void releaseAndDevelopmentLinksStaySeparate() {
     launch();
-    String[] targets={"https://github.com/brandonRong/SoundHub","https://github.com/Omega-Destroyer/PairFree/releases/latest",
+    String[] targets={"https://gitcode.com/brandonRong/SoundHub","https://github.com/brandonRong/SoundHub","https://github.com/Omega-Destroyer/PairFree/releases/latest",
         "https://github.com/Omega-Destroyer/PairFree/compare/"+FeedbackReport.BASE+"...main"};
     for(int i=0;i<targets.length;i++){
         card("版本与更新  ·  PairFree "+FeedbackReport.BASE).performClick();

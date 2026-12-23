@@ -1,6 +1,6 @@
 # 声屿维护与使用
 
-声屿 1.2，2026-12-23。包名 `cn.shengyu.soundhub`，versionCode 3，最低 Android 12，目标 API 37。项目主页与公开反馈在 [brandonRong/SoundHub](https://github.com/brandonRong/SoundHub)。声屿 Android 的控制逻辑基于 [PairFree v0.31.0](https://github.com/Omega-Destroyer/PairFree/releases/tag/v0.31.0)，对应上游提交 `bb37bc14580a3b31ffe09b28f43fdc60ed21782a`。1.0 的基线是 v0.24.2。
+声屿 1.3，2026-12-23。包名 `cn.shengyu.soundhub`，versionCode 4，最低 Android 12，目标 API 37。项目主页与公开反馈在 [GitCode](https://gitcode.com/brandonRong/SoundHub) 和 [GitHub](https://github.com/brandonRong/SoundHub)。声屿 Android 的控制逻辑基于 [PairFree v0.31.0](https://github.com/Omega-Destroyer/PairFree/releases/tag/v0.31.0)，对应上游提交 `bb37bc14580a3b31ffe09b28f43fdc60ed21782a`。1.0 的基线是 v0.24.2。
 
 ## 连接和控制
 
@@ -28,11 +28,14 @@
 - FreeClip 2 只提供设备报告可选的默认、低音增强、高音增强、人声。已连接只说明通道打开，不能代替功能读回。
 - Acton III 可在「保存音色」中为每台音箱记录桌面、客厅、夜听三组低音和高音，再次选择可覆盖或移除。「切换音色」另有均衡 5/5、人声 4/6、低音 7/5。切换前复查旋钮，若有变化先刷新。音色操作不写音量。[原厂应用](https://www.marshall.com/us/en/product/acton-iii?color=black&pid=1006008)仍用于摆位补偿和软件升级。
 
-## 隐私与反馈
+## 1.3 双平台反馈与隐私
 
-「日志反馈」默认在应用私有空间记录最近 80 条事件，字段限于时间、固定型号和预定义的连接或操作结果。电量读回只记一次成功事件，快捷操作区分已请求、匹配目标和超时。不会记录地址、别名、具体电量、音色值或照片。可以暂停、继续和清空。复制把文本放到系统剪贴板，导出将文本写到你选择的目标。「预览反馈」在本地生成标题、正文和可选日志。链接长度有上限，过长时仅移除最旧的整条记录并显示附带数量。
+「日志反馈」默认在应用私有空间记录最近 80 条事件，字段限于时间、固定型号和预定义的连接或操作结果。电量读回只记一次成功事件，快捷操作区分已请求、匹配目标和超时。不会记录地址、别名、具体电量、音色值或照片。可以暂停、继续和清空。复制把文本放到系统剪贴板，导出将文本写到你选择的目标。「预览反馈」在本地固定当次标题、正文和可选日志。预览时新产生的记录不会混入这次反馈。只想在本机保留内容时，点「只复制正文」或返回编辑。
 
-「打开 GitHub」把预填链接交给浏览器和 GitHub，链接可能保留在浏览记录中。检查内容并在浏览器中提交后，Issue 公开可见。应用本身无联网权限，不携带 GitHub 令牌。现有的专业设备诊断功能单独保留，它可能包含设备返回值，不会自动加入日常反馈。请勿公开原始系统错误报告、抓包文件或身份信息。
+1. 默认选中 [GitCode](https://gitcode.com/brandonRong/SoundHub/issues)。在「复制并打开 GitCode」后，剪贴板将被预览中的正文覆盖。登录所选平台，填写标题，把正文粘贴到新建 Issue 的描述栏，再核对并提交。链接自身不携带问题描述和日志。复制正文时可保留全部 80 条记录。若浏览器未打开，可从「查看 GitCode 反馈」进入项目新建 Issue。
+2. 选择 [GitHub](https://github.com/brandonRong/SoundHub/issues) 后，「打开 GitHub」把预填链接交给浏览器和 GitHub，链接可能保留在浏览记录中。链接长度有上限，过长时仅移除最旧的整条记录并显示附带数量。若登录后草稿为空，返回声屿重新预览或使用「只复制正文」。
+3. 只有手动提交后，Issue 才会公开。两个项目独立接收反馈，选择一个即可，不会自动转发。两条路径均不需要在声屿里填写平台的账号或令牌，应用无联网权限。Android 13 起将反馈剪贴板标记为敏感内容，系统仍可能保留剪贴板。请先检查正文，避免填写姓名、地址、联系方式或设备标识。
+4. 专业设备诊断报告可另行复制到 GitCode 或使用 GitHub 预填。报告可能包含设备返回值，不会自动加入日常反馈。请勿公开原始系统错误报告或抓包文件。若网络中断，留在本机复制或导出即可。
 
 ## 跟进 PairFree
 
@@ -48,7 +51,7 @@ python tools/soundhub_upstream.py
 
 正式版本先核对 Changelog、型号表、共用连接代码、权限、协议和 UI，再决定适用改动。开发分支的变化单列。1.1 合入的上游修复包括 [Bose 模式变化通知](https://github.com/Omega-Destroyer/PairFree/commit/7bdba8b1) 和 [华为固件识别](https://github.com/Omega-Destroyer/PairFree/commit/1cae8b7d)。保留声屿包名、自己的版本号和签名，更新 `FeedbackReport.BASE` 后跑全套回归。只读检查不涉及自动合并、推送、安装或定时任务。
 
-手机端首页底部「版本与更新」由浏览器打开声屿仓库、PairFree 正式版或基线之后的差异。上游 APK 与声屿的包名、功能和签名不同，不能当作声屿覆盖包。
+手机端首页底部「版本与更新」由浏览器打开 GitCode 或 GitHub 的声屿项目、PairFree 正式版或基线之后的差异。两个平台的反馈和发行附件分别维护。上游 APK 与声屿的包名、功能和签名不同，不能当作声屿覆盖包。
 
 ## 复现与验收
 

@@ -318,10 +318,11 @@ public abstract class IslandActivity extends IslandPage {
     }
     private void updates() {
         new AlertDialog.Builder(this).setTitle("版本与更新")
-            .setItems(new String[]{"声屿 " + io.github.omegadestroyer.pairfree.BuildConfig.VERSION_NAME + "  ·  项目与更新记录","PairFree  ·  最新正式版",
+            .setItems(new String[]{"GitCode  ·  声屿项目", "GitHub  ·  声屿项目", "PairFree  ·  最新正式版",
                     "对比 "+FeedbackReport.BASE+" 之后的改动"},(d,which)->{
-                if (which==0) browser(FeedbackReport.PROJECT);
-                else if(which==1) browser(FeedbackReport.UPSTREAM+"/releases/latest");
+                if (which==0) browser(FeedbackReport.GITCODE_PROJECT);
+                else if (which==1) browser(FeedbackReport.PROJECT);
+                else if (which==2) browser(FeedbackReport.UPSTREAM+"/releases/latest");
                 else browser(FeedbackReport.UPSTREAM+"/compare/"+FeedbackReport.BASE+"...main");
             }).setNegativeButton("关闭",null).show();
     }

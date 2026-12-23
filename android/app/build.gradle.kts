@@ -126,8 +126,8 @@ android {
         minSdk = 31
         targetSdk = 37
         // SoundHub uses its own monotonically increasing code for in-place upgrades.
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
         buildConfigField("String[]", "LANGUAGES", builtInLanguages.joinToString(prefix = "{", postfix = "}") { "\"$it\"" })
     }
 

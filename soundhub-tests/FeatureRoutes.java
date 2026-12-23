@@ -41,7 +41,16 @@ public class FeatureRoutes {
                 .filter(t->t.getText().toString().equals(text)).findFirst().orElseThrow(()->new AssertionError(text));
     }
     private static void click(Activity a,String label) {
-        TextView button=text(a,label);assertTrue(label,button.isEnabled());assertTrue(button.performClick());
+        TextView button=text(a,label);
+        assertTrue(label,button.isEnabled());
+        // CompoundButton toggles before dispatching to an optional OnClickListener.
+        if (button instanceof CompoundButton choice) {
+            boolean wasChecked=choice.isChecked();
+            choice.performClick();
+            assertNotEquals(label,wasChecked,choice.isChecked());
+        } else {
+            assertTrue(label,button.performClick());
+        }
         ShadowLooper.idleMainLooper();
     }
     private static void render(Activity a,String name)throws Exception{
@@ -51,15 +60,89 @@ public class FeatureRoutes {
         Preview.collect(v,name);
         Preview.checkEnd(v,name);
     }
-    @Test public void feedbackRequiresReviewAndDoesNotIncludeAliasOrAddress() throws Exception {
+    private static EditText description(Activity a) {
+        return (EditText)Preview.find(a.getWindow().getDecorView()).stream()
+                .filter(t->t instanceof EditText).findFirst().orElseThrow();
+    }
+
+    @Test public void gitCodeIsDefaultAndOnlyCopiesTheReviewedSnapshot() throws Exception {
         IslandLog.record(app,7,IslandLog.Event.CONNECTED);
         try (var controller=Robolectric.buildActivity(FeedbackActivity.class).setup()) {
             var a=controller.get();
+            assertTrue(((RadioButton)text(a,"GitCode")).isChecked());
+            assertFalse(((RadioButton)text(a,"GitHub")).isChecked());
             render(a,"feedback");
+            ClipboardManager clipboard=a.getSystemService(ClipboardManager.class);
+            clipboard.setPrimaryClip(ClipData.newPlainText("prior","untouched"));
             click(a,"预览反馈");
             assertNull(shadowOf(a).getNextStartedActivity());
-            EditText note=(EditText)Preview.find(a.getWindow().getDecorView()).stream().filter(t->t instanceof EditText).findFirst().get();
-            note.setText("连接 & 切歌 + ⚡");
+            description(a).setText("连接 & 切歌 + ⚡");
+            click(a,"预览反馈");
+            var dialog=ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(dialog.isShowing());
+            assertNull(shadowOf(a).getNextStartedActivity());
+            assertEquals("untouched",clipboard.getPrimaryClip().getItemAt(0).getText().toString());
+            String preview=shadowOf(dialog).getMessage().toString();
+            assertTrue(preview.contains("FreeClip 2"));
+            IslandLog.record(app,4,IslandLog.Event.VOLUME);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            ShadowLooper.idleMainLooper();
+            Intent web=shadowOf(a).getNextStartedActivity();
+            assertEquals(Intent.ACTION_VIEW,web.getAction());
+            assertEquals("https://gitcode.com/brandonRong/SoundHub/issues/new",web.getDataString());
+            assertNull(web.getData().getQuery());
+            assertNull(shadowOf(a).getNextStartedActivity());
+            ClipData clip=clipboard.getPrimaryClip();
+            assertTrue(clip.getDescription().getExtras().getBoolean(ClipDescription.EXTRA_IS_SENSITIVE));
+            String copied=clip.getItemAt(0).getText().toString();
+            assertTrue(preview.endsWith("\n正文\n"+copied));
+            assertTrue(copied.contains("连接 & 切歌 + ⚡"));
+            assertTrue(copied.contains("FreeClip 2"));
+            assertFalse(copied.contains(ADDRESS));
+            assertFalse(copied.contains("Go 3"));
+            click(a,"查看 GitCode 反馈");
+            assertEquals("https://gitcode.com/brandonRong/SoundHub/issues",
+                    shadowOf(a).getNextStartedActivity().getDataString());
+        }
+    }
+
+    @Test public void platformSwitchSurvivesRecreationWithoutSendingOrReenablingLogs() {
+        IslandLog.record(app,7,IslandLog.Event.CONNECTED);
+        try (var controller=Robolectric.buildActivity(FeedbackActivity.class).setup()) {
+            var a=controller.get();
+            description(a).setText("通话收音异常");
+            click(a,"附上最近的连接与操作记录");
+            click(a,"GitHub");
+            assertNull(shadowOf(a).getNextStartedActivity());
+            controller.recreate();
+            a=controller.get();
+            assertTrue(((RadioButton)text(a,"GitHub")).isChecked());
+            assertEquals("通话收音异常",description(a).getText().toString());
+            click(a,"我的 GitHub 反馈");
+            assertEquals("https://github.com/brandonRong/SoundHub/issues?q=is%3Aissue+author%3A%40me",
+                    shadowOf(a).getNextStartedActivity().getDataString());
+            click(a,"GitCode");
+            click(a,"预览反馈");
+            var preview=ShadowAlertDialog.getLatestAlertDialog();
+            assertFalse(shadowOf(preview).getMessage().toString().contains("FreeClip 2"));
+            preview.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
+            ShadowLooper.idleMainLooper();
+            assertNull(shadowOf(a).getNextStartedActivity());
+            String body=a.getSystemService(ClipboardManager.class).getPrimaryClip().getItemAt(0).getText().toString();
+            assertTrue(body.startsWith("通话收音异常"));
+            assertFalse(body.contains("FreeClip 2"));
+        }
+    }
+
+    @Test public void githubKeepsPrefillWithoutTouchingClipboard() throws Exception {
+        IslandLog.record(app,7,IslandLog.Event.CONNECTED);
+        try (var controller=Robolectric.buildActivity(FeedbackActivity.class).setup()) {
+            var a=controller.get();
+            ClipboardManager clipboard=a.getSystemService(ClipboardManager.class);
+            clipboard.setPrimaryClip(ClipData.newPlainText("prior","untouched"));
+            click(a,"GitHub");
+            assertNull(shadowOf(a).getNextStartedActivity());
+            description(a).setText("连接 & 切歌 + ⚡");
             click(a,"预览反馈");
             AlertDialog dialog=ShadowAlertDialog.getLatestAlertDialog();
             assertTrue(dialog.isShowing());assertNull(shadowOf(a).getNextStartedActivity());
@@ -73,6 +156,7 @@ public class FeatureRoutes {
             Uri link=web.getData();
             assertEquals("github.com",link.getHost());
             assertEquals("/brandonRong/SoundHub/issues/new",link.getPath());
+            assertEquals("untouched",clipboard.getPrimaryClip().getItemAt(0).getText().toString());
             String body=link.getQueryParameter("body");
             assertTrue(preview.endsWith(body));
             assertTrue(body.contains("连接 & 切歌 + ⚡"));
@@ -118,6 +202,20 @@ public class FeatureRoutes {
     @Test @Config(qualifiers="zh-rCN-w320dp-h640dp-xhdpi",fontScale=1.3f)
     public void feedbackSmall()throws Exception{
         try(var ctl=Robolectric.buildActivity(FeedbackActivity.class).setup()){render(ctl.get(),"feedback-small");}
+    }
+
+    @Test @Config(qualifiers="zh-rCN-w360dp-h800dp-night-xhdpi")
+    public void githubDark() throws Exception {
+        try(var ctl=Robolectric.buildActivity(FeedbackActivity.class).setup()) {
+            click(ctl.get(),"GitHub");
+            RadioButton code=(RadioButton)text(ctl.get(),"GitCode");
+            RadioButton hub=(RadioButton)text(ctl.get(),"GitHub");
+            assertTrue(hub.isChecked());
+            assertFalse(code.isChecked());
+            code.jumpDrawablesToCurrentState();
+            hub.jumpDrawablesToCurrentState();
+            render(ctl.get(),"github-dark");
+        }
     }
 
     private static AudioDeviceInfo device(String address) {

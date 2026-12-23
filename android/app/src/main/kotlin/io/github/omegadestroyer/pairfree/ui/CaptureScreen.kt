@@ -1,8 +1,7 @@
 package io.github.omegadestroyer.pairfree.ui
 
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
+import android.widget.Toast
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,6 +36,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import io.github.omegadestroyer.pairfree.R
+import io.github.omegadestroyer.pairfree.island.FeedbackClipboard
+import io.github.omegadestroyer.pairfree.island.FeedbackReport
 import io.github.omegadestroyer.pairfree.capture.Capture
 import io.github.omegadestroyer.pairfree.capture.CaptureResult
 import io.github.omegadestroyer.pairfree.protocol.CurveMatch
@@ -232,22 +233,32 @@ private fun Done(done: Capture.Done, actions: CaptureActions, connectedCode: Str
     }
 
     val ready = done.ready
-    val clipLabel = stringResource(R.string.capture_title)
+    fun openReport(gitCode: Boolean) {
+        copied = FeedbackClipboard.copy(context, actions.captureReport())
+        if (!copied) {
+            Toast.makeText(context, R.string.capture_copy_failed, Toast.LENGTH_LONG).show()
+            return
+        }
+        val url = if (gitCode) FeedbackReport.GITCODE_NEW.toUri() else actions.captureIssueUri()
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, R.string.capture_no_browser, Toast.LENGTH_LONG).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(context, R.string.capture_no_browser, Toast.LENGTH_LONG).show()
+        }
+    }
     AppButton(
-        stringResource(R.string.capture_send),
-        {
-            val report = actions.captureReport()
-            context.getSystemService(ClipboardManager::class.java)
-                ?.setPrimaryClip(ClipData.newPlainText(clipLabel, report))
-            copied = true
-            try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, actions.captureIssueUri()))
-            } catch (_: ActivityNotFoundException) {
-                // No browser: the report is on the clipboard to paste wherever the user likes.
-            }
-        },
+        stringResource(R.string.capture_gitcode),
+        { openReport(true) },
         Modifier.fillMaxWidth(),
         primary = true,
+        enabled = ready,
+    )
+    AppButton(
+        stringResource(R.string.capture_send),
+        { openReport(false) },
+        Modifier.fillMaxWidth(),
         enabled = ready,
     )
     AppButton(
@@ -374,4 +385,4 @@ private fun nameOptions(): List<NameOption> {
     return known.distinct().map { NameOption.Named(it) } + NameOption.Other + NameOption.LeaveOut
 }
 
-private const val SOURCE = io.github.omegadestroyer.pairfree.island.FeedbackReport.PROJECT
+private const val SOURCE = FeedbackReport.GITCODE_PROJECT

@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 PKG = "io.github.omegadestroyer.pairfree.island."
 MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="io.github.omegadestroyer.pairfree" android:versionName="1.2" android:versionCode="3">
+    package="io.github.omegadestroyer.pairfree" android:versionName="1.3" android:versionCode="4">
     <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>

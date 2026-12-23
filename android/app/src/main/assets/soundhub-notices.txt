@@ -1,8 +1,10 @@
-声屿 1.2 · SoundHub
+声屿 1.3 · SoundHub
 Modified 2026-12-23. Based on PairFree v0.31.0 by Omega-Destroyer and contributors.
 https://github.com/Omega-Destroyer/PairFree/tree/v0.31.0
 
-SoundHub Android changes by brandonRong. https://github.com/brandonRong/SoundHub
+SoundHub Android changes by brandonRong.
+https://gitcode.com/brandonRong/SoundHub
+https://github.com/brandonRong/SoundHub
 Personal product images are optional, belong to their respective owners and are not
 part of the GPL source distribution. Brand links are provided on the photo screen.
 
