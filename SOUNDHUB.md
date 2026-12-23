@@ -51,7 +51,7 @@ python tools/soundhub_upstream.py
 
 正式版本先核对 Changelog、型号表、共用连接代码、权限、协议和 UI，再决定适用改动。开发分支的变化单列。1.1 合入的上游修复包括 [Bose 模式变化通知](https://github.com/Omega-Destroyer/PairFree/commit/7bdba8b1) 和 [华为固件识别](https://github.com/Omega-Destroyer/PairFree/commit/1cae8b7d)。保留声屿包名、自己的版本号和签名，更新 `FeedbackReport.BASE` 后跑全套回归。只读检查不涉及自动合并、推送、安装或定时任务。
 
-手机端首页底部「版本与更新」由浏览器打开 GitCode 或 GitHub 的声屿项目、PairFree 正式版或基线之后的差异。两个平台的反馈和发行附件分别维护。上游 APK 与声屿的包名、功能和签名不同，不能当作声屿覆盖包。
+手机端首页底部「版本与更新」由浏览器打开 GitCode 或 GitHub 的声屿项目、PairFree 正式版或基线之后的差异。两个平台分别接收反馈。发行版和附件从 GitHub 同步到 [GitCode 发行版](https://gitcode.com/brandonRong/SoundHub/releases)，维护者可查看[授权与补传说明](.github/GITCODE_RELEASE.md)。上游 APK 与声屿的包名、功能和签名不同，不能当作声屿覆盖包。
 
 ## 复现与验收
 
