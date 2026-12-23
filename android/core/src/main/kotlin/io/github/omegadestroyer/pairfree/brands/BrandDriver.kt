@@ -263,6 +263,9 @@ abstract class TalkDriver<M, T : Talk<M>>(host: DriverHost) : BrandDriver(host) 
         eqIs(talk.eq, followsEqReports)
     }
 
+    /** Opt in only for devices whose controls can be used during the remaining discovery reads. */
+    protected open fun prioritizeControls(talk: T): Boolean = false
+
     /** After every read of the channel, changed or not. */
     protected open fun fed(talk: T) = Unit
 
@@ -274,11 +277,12 @@ abstract class TalkDriver<M, T : Talk<M>>(host: DriverHost) : BrandDriver(host) 
     protected fun send(talk: T, out: List<M>, reads: List<M> = talk.takeReadBacks(), replaces: Any? = null): Boolean {
         if (!host.connected) return false
         val running = conversation ?: return false
-        running.send(out, replaces)
+        val interactive = prioritizeControls(talk)
+        running.send(out, replaces, interactive)
         if (reads.isNotEmpty()) {
             host.launch {
                 delay(EarbudsConnection.READ_BACK_MS)
-                running.send(reads)
+                running.send(reads, interactive = interactive)
             }
         }
         return true

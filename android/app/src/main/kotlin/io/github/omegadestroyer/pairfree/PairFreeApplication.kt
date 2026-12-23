@@ -132,10 +132,34 @@ class Hub(private val app: Application) {
 
     /** Whether paired earbuds are connected to the phone for sound, for the status notification. */
     val audio = AudioLinks(app, adapter)
+    internal val shelfPower = io.github.omegadestroyer.pairfree.island.ShelfPower()
+
+    init {
+        // Read the current pair synchronously. Combining separately scheduled emissions
+        // can momentarily attribute the old battery to the newly selected headset.
+        scope.launch {
+            var lastReading: LinkStatus.Connected? = null
+            connection.state.collect { state ->
+                val active = connection.status.value as? LinkStatus.Connected ?: return@collect
+                val device = active.device
+                val slot = IslandModels.identify(device.name)
+                val first = lastReading !== active
+                if (shelfPower.record(slot, device.address, state, System.currentTimeMillis(), first) && first) {
+                    lastReading = active
+                    IslandLog.record(app, slot, Event.POWER_READ)
+                }
+            }
+        }
+    }
 
     /** EQ profiles and the current EQ, kept on the phone; changes go out over [connection]. */
     init { io.github.omegadestroyer.pairfree.brands.WmKeys.store = PrefsTextStore(prefs) }
-    val equalizer = Equalizer(PrefsTextStore(prefs), scope, { frames -> connection.sendEq(frames) }, { app.getString(R.string.eq_imported_name) })
+    val equalizer: Equalizer = Equalizer(PrefsTextStore(prefs), scope, ::sendToCurrent, { app.getString(R.string.eq_imported_name) })
+
+    private fun sendToCurrent(frames: List<ByteArray>) {
+        val active = connection.status.value as? LinkStatus.Connected ?: return
+        if (active.device.address == equalizer.openFor) connection.sendEq(frames)
+    }
 
     /** Opens [equalizer] for the connected earbuds of any brand; the Sound tab and the home screen widget share it. */
     val eqOpener = EqOpener(connection, equalizer, scope)
@@ -190,7 +214,7 @@ class Hub(private val app: Application) {
      * so later launches list them without scanning. Only a placement the user asked for is stored.
      */
     private fun placedOf(address: String): AdvertPlacement? = try {
-        JSONObject(prefs.getString(KEY_PLACED, "{}")).optJSONObject(address.uppercase())
+        JSONObject(prefs.getString(KEY_PLACED, "{}") ?: "{}").optJSONObject(address.uppercase())
             ?.let { o -> Maker.entries.firstOrNull { it.name == o.getString("maker") }?.let { AdvertPlacement(it, o.getString("name")) } }
     } catch (_: JSONException) {
         null
@@ -198,7 +222,7 @@ class Hub(private val app: Application) {
 
     private fun storePlaced(placed: Map<String, AdvertPlacement>) {
         val all = try {
-            JSONObject(prefs.getString(KEY_PLACED, "{}"))
+            JSONObject(prefs.getString(KEY_PLACED, "{}") ?: "{}")
         } catch (_: JSONException) {
             JSONObject()
         }

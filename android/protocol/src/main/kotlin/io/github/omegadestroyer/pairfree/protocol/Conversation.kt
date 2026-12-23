@@ -6,6 +6,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** The open channel, as a [Conversation] uses it. */
@@ -40,26 +41,30 @@ public class Conversation<M>(
     }
 
     private val queue = Channel<Item<M>>(Channel.UNLIMITED)
+    private val controls = Channel<Item<M>>(Channel.UNLIMITED)
 
     /** What is still waiting of each kind of write ([send]'s `replaces`). */
     private val waiting = HashMap<Any, MutableList<Item<M>>>()
 
     /**
-     * Queues [messages] behind what is waiting. With [replaces], they are a write of that kind (an EQ curve, say), and
+     * Queues [messages] behind what is waiting. [interactive] puts a user's actions and their read-backs ahead of
+     * pending startup queries, in order, without interrupting a message in flight or changing the brand's pacing.
+     * With [replaces], they are a write of that kind (an EQ curve, say), and
      * take the place of whatever an older write of the same kind still has waiting: a write overtaken by a newer one is
      * not worth finishing. The message going out at that moment still goes. Nothing happens once the conversation has
      * ended. Like everything of a conversation, to be called from the thread it runs on.
      */
-    public fun send(messages: List<M>, replaces: Any? = null) {
+    public fun send(messages: List<M>, replaces: Any? = null, interactive: Boolean = false) {
+        val pending = if (interactive) controls else queue
         if (replaces == null) {
-            for (m in messages) queue.trySend(Item(m, opening = false))
+            for (m in messages) pending.trySend(Item(m, opening = false))
             return
         }
         waiting.remove(replaces)?.forEach { it.dropped = true }
         val items = ArrayList<Item<M>>(messages.size)
         for (m in messages) items += Item(m, opening = false, kind = replaces)
         waiting[replaces] = items
-        for (item in items) queue.trySend(item)
+        for (item in items) pending.trySend(item)
     }
 
     /** Talks until the channel closes. */
@@ -70,14 +75,19 @@ public class Conversation<M>(
         if (pacing.showAtStart) changed()
         val sender = launch {
             try {
-                for (item in queue) {
+                while (true) {
+                    // select prefers the first ready clause. Both queues feed this same, single sender.
+                    val item = select<Item<M>> {
+                        controls.onReceive { it }
+                        queue.onReceive { it }
+                    }
                     if (item.dropped) continue
                     item.kind?.let { kind -> waiting[kind]?.let { left -> left.remove(item); if (left.isEmpty()) waiting.remove(kind) } }
                     val message = item.message
                     if (!talk.allowed(message)) continue
                     val frame = talk.bytes(message)
                     // Whatever came before this message is not its answer.
-                    while (answered.tryReceive().isSuccess) Unit
+                    while (answered.tryReceive().isSuccess) { /* drain old replies */ }
                     if (log != null) talk.describe(message)?.let { log.invoke("send $it") }
                     val wait = talk.replyMs(message)
                     var answeredInTime = wait <= 0
@@ -86,7 +96,7 @@ public class Conversation<M>(
                         wire.send(frame)
                         if (wait <= 0) break
                         answeredInTime = withTimeoutOrNull(wait) {
-                            while (!talk.answers(message, answered.receive())) Unit
+                            while (!talk.answers(message, answered.receive())) { /* keep waiting */ }
                             true
                         } == true
                         if (answeredInTime || resent++ >= pacing.resends) break
@@ -158,6 +168,7 @@ public class Conversation<M>(
         poll?.cancel()
         again?.cancel()
         sender.cancel()
+        controls.close()
         queue.close()
     }
 }

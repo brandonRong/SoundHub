@@ -261,6 +261,10 @@ class Equalizer(
     fun open(address: String, model: Model?, layout: EqLayout? = null, target: EqTarget? = null) {
         if (model == null || layout == null || target == null) {
             keepRestore()
+            // The Sound tab can close before the debounced write fires, including on device switches.
+            pending?.cancel()
+            pending = null
+            sentAt = null
             this.address = null
             _state.value = null
             return
@@ -268,6 +272,7 @@ class Equalizer(
         if (this.address == address && _state.value?.model == model) return
         keepRestore()
         pending?.cancel()
+        sentAt = null
         this.address = address
         val zeros = List(layout.bands.size) { 0.0 }
         val saved = loadSetting(address, layout)

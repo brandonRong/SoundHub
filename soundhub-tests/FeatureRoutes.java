@@ -2,6 +2,8 @@
 import android.Manifest;
 import android.app.*;
 import android.bluetooth.BluetoothManager;
+import android.bluetooth.le.*;
+import java.time.Duration;
 import android.content.*;
 import android.database.Cursor;
 import android.media.*;
@@ -123,7 +125,7 @@ public class FeatureRoutes {
         ReflectionHelpers.setField(ReflectionHelpers.getField(d,"mPort"),"mAddress",address);
         return d;
     }
-    private static void output(AudioManager audio,String address){
+    static void output(AudioManager audio,String address){
         AudioAttributes music=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
         shadowOf(audio).setAudioDevicesForAttributes(music, ImmutableList.of(device(address)));
@@ -161,6 +163,89 @@ public class FeatureRoutes {
     @Test @Config(qualifiers="zh-rCN-w320dp-h640dp-xhdpi",fontScale=1.3f)
     public void airpodsSmall()throws Exception{
         try(var ctl=media(5)){render(ctl.get(),"airpods-small");}
+    }
+    private ScanResult broadcast(String address,int generation) {
+        byte[] b=new byte[31];
+        b[0]=30; b[1]=-1; b[2]=0x4c; b[4]=7; b[5]=25; b[6]=1;
+        b[7]=(byte)(generation==2 ? 15 : 19); b[8]=32; b[10]=(byte)0x83; b[11]=6;
+        return new ScanResult(app.getSystemService(BluetoothManager.class).getAdapter().getRemoteDevice(address),
+                ScanRecord.parseFromBytes(b), -43, SystemClock.elapsedRealtimeNanos());
+    }
+    @Test public void podsOnlyOnRequestAndNeverAfterRouteLoss()throws Exception{
+        var bt=app.getSystemService(BluetoothManager.class).getAdapter();
+        shadowOf(bt).setEnabled(true);
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_SCAN);
+        var scanner=shadowOf(bt.getBluetoothLeScanner());
+        try (var ctl=media(5)){
+            var a=ctl.get();
+            AudioManager audio=a.getSystemService(AudioManager.class);
+            assertFalse(text(a,"估算一次").isEnabled());
+            output(audio,ADDRESS);click(a,"重新检查输出");
+            assertTrue(scanner.getScanCallbacks().isEmpty());
+            click(a,"估算一次");
+            assertEquals(1,scanner.getScanCallbacks().size());
+            ScanCallback callback=scanner.getScanCallbacks().iterator().next();
+            var one=broadcast(ADDRESS,2);
+            callback.onBatchScanResults(List.of(one,broadcast(ADDRESS,2),broadcast("33:44:55:66:77:88",3)));
+            assertNotNull(text(a,"正在等待同型号电量广播…"));
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(9));
+            assertTrue(scanner.getScanCallbacks().isEmpty());
+            assertNotNull(text(a,"双耳约 30% / 80%  ·  盒约 60%"));
+            render(a,"pods-reading");
+            click(a,"估算一次");
+            var second=scanner.getScanCallbacks().iterator().next();
+            output(audio,"33:44:55:66:77:88");click(a,"重新检查输出");
+            assertTrue(scanner.getScanCallbacks().isEmpty());
+            second.onBatchScanResults(List.of(one,one));
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(9));
+            assertNotNull(text(a,"切换到这副耳机后可估算"));
+            output(audio,ADDRESS);click(a,"重新检查输出");click(a,"估算一次");
+            assertFalse(scanner.getScanCallbacks().isEmpty());
+            ctl.pause().stop();
+            assertTrue(scanner.getScanCallbacks().isEmpty());
+        }
+    }
+    @Test public void podsRefuseAnotherSameGenerationSignal()throws Exception{
+        var bt=app.getSystemService(BluetoothManager.class).getAdapter();
+        shadowOf(bt).setEnabled(true);
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_SCAN);
+        var scanner=shadowOf(bt.getBluetoothLeScanner());
+        try(var ctl=media(6)){
+            var a=ctl.get();
+            output(a.getSystemService(AudioManager.class),ADDRESS);click(a,"重新检查输出");click(a,"估算一次");
+            var reader=scanner.getScanCallbacks().iterator().next();
+            reader.onBatchScanResults(List.of(broadcast(ADDRESS,3),broadcast("33:44:55:66:77:88",3),broadcast(ADDRESS,3)));
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(9));
+            assertTrue(scanner.getScanCallbacks().isEmpty());
+            assertNotNull(text(a,"附近有多个同型号信号，无法区分。请远离其他耳机后重试。"));
+            render(a,"pods3");
+        }
+    }
+    @Test public void acceptsMixedCaseOfTheSameBluetoothAddress(){
+        String target="00:11:22:33:AA:BB";
+        Intent page=new Intent(app,MediaActivity.class).putExtra("slot",4).putExtra("address",target);
+        try(var ctl=Robolectric.buildActivity(MediaActivity.class,page).setup()){
+            var a=ctl.get();
+            output(a.getSystemService(AudioManager.class),"00:11:22:33:aa:bb");
+            click(a,"重新检查输出");
+            assertTrue(text(a,"播放/暂停").isEnabled());
+        }
+    }
+    @Test public void allSlotsRequireOneVerifiableRoute(){
+        for(int i=0;i<IslandModels.COUNT;i++){
+            try(var ctl=media(i)){
+                var a=ctl.get(); AudioManager audio=a.getSystemService(AudioManager.class);
+                AudioAttributes music=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
+                output(audio,"02:00:00:00:00:00");click(a,"重新检查输出");
+                assertFalse(text(a,"播放/暂停").isEnabled());
+                shadowOf(audio).setAudioDevicesForAttributes(music,ImmutableList.of(device(ADDRESS),device("10:11:22:33:44:55")));
+                click(a,"重新检查输出");
+                assertFalse(text(a,"播放/暂停").isEnabled());
+                output(audio,ADDRESS);click(a,"重新检查输出");
+                assertTrue(text(a,"播放/暂停").isEnabled());
+            }
+        }
     }
     @Test public void photoOpensPickerAndCancelPreservesDefault()throws Exception{
         Intent i=new Intent(app,PhotoActivity.class).putExtra("slot",7);

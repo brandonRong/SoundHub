@@ -20,7 +20,9 @@ public final class IslandLog {
         HIDDEN_BY_ANDROID("系统限制控制通道"), NOT_FOUND("未发现设备"),
         ACTON_READ("读回音箱设置"), ACTON_WRITE("请求调整音箱"), ACTON_ERROR("音箱控制断开"),
         MEDIA("打开媒体控制"), WRONG_ROUTE("媒体输出未匹配"), MEDIA_ERROR("媒体操作被系统拒绝"),
-        KEY("请求播放控制"), VOLUME("请求调整媒体音量");
+        KEY("请求播放控制"), VOLUME("请求调整媒体音量"), PRESET("请求切换音效或场景"),
+        POWER_READ("已读到设备电量"), PRESET_MATCH("读回设置与请求一致"), PRESET_TIMEOUT("尚未读到目标设置"),
+        PRESET_UNAVAILABLE("设备状态已变，取消快捷调节");
         final String text;
         Event(String text) { this.text = text; }
     }

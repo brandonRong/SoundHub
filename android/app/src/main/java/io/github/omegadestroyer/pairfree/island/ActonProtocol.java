@@ -57,6 +57,28 @@ final class ActonProtocol {
         return packet;
     }
 
+    /** A tone never contains a volume. Both bands share one acknowledgement. */
+    static final class Tone {
+        final int bass, treble;
+        Tone(int bass, int treble) {
+            this.bass = Knob.BASS.checked(bass);
+            this.treble = Knob.TREBLE.checked(treble);
+        }
+        boolean same(Reading other) { return bass == other.bass && treble == other.treble; }
+        String label() { return "低音 " + bass + "  ·  高音 " + treble; }
+        int encode() { return bass * 11 + treble; }
+        static Tone decode(int code) {
+            return code < 0 || code > 120 ? null : new Tone(code / 11, code % 11);
+        }
+        byte[] applyTo(byte[] fresh) {
+            validateTone(fresh);
+            byte[] next = fresh.clone();
+            next[0] = (byte) bass;
+            next[4] = (byte) treble;
+            return next;
+        }
+    }
+
     static final class Reading {
         final int level;
         final int bass;

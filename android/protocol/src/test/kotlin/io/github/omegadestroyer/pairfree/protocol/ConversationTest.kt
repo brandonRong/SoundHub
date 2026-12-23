@@ -138,6 +138,22 @@ class ConversationTest {
     }
 
     @Test
+    fun foregroundWritesWaitForTheCurrentReplyAndKeepTheirOrderBeforeResumingDiscovery() = runTest {
+        val wire = Wire(this)
+        val (convo, _) = talking(Plain(Pacing(replyMs = 100, pollMs = 0), listOf(1, 2, 3), never = setOf(99)), wire)
+        convo.send(listOf(4))
+        convo.send(listOf(61, 62), replaces = "tone", interactive = true)
+        convo.send(listOf(71, 99, 72), replaces = "tone", interactive = true)
+        convo.send(listOf(73), interactive = true)
+        advanceTimeBy(25)
+        assertEquals(listOf(1), wire.bytes)
+        wire.incoming.trySend(byteArrayOf(1))
+        advanceTimeBy(520)
+        assertEquals(listOf(1, 71, 72, 73, 2, 3, 4), wire.bytes)
+        assertEquals(listOf(0L, 25L, 125L, 225L, 325L, 425L, 525L), wire.times)
+    }
+
+    @Test
     fun anAnswerLetsTheNextGoAtOnceAndAnotherMessagesAnswerDoesNot() = runTest {
         val wire = Wire(this)
         talking(Plain(Pacing(replyMs = 1_000, pollMs = 0)), wire)

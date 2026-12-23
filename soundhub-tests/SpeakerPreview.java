@@ -7,6 +7,7 @@ import android.view.*;
 import android.widget.*;
 import android.text.Layout;
 import io.github.omegadestroyer.pairfree.island.ActonActivity;
+import io.github.omegadestroyer.pairfree.island.ActonBluetooth;
 import java.io.*;
 import org.junit.*;
 import org.junit.runner.RunWith;
@@ -110,13 +111,29 @@ public class SpeakerPreview {
     @Test @Config(qualifiers="zh-rCN-w400dp-h880dp-576dpi") public void onePlus13()throws Exception{home("oneplus13");}
     @Test @Config(qualifiers="zh-rCN-w360dp-h800dp-night-xhdpi") public void dark()throws Exception{home("dark");}
     @Test @Config(qualifiers="zh-rCN-w320dp-h640dp-xhdpi",fontScale=1.3f) public void small()throws Exception{home("small");}
+    @Test @Config(qualifiers="zh-rCN-w400dp-h880dp-576dpi",shadows=ActonBluetooth.MockGatt.class)
+    public void liveSpeaker()throws Exception {
+        var rig=new ActonBluetooth();
+        rig.init();
+        var intent=new Intent(RuntimeEnvironment.getApplication(),ActonActivity.class).putExtra("address",rig.address());
+        try(var ctl=Robolectric.buildActivity(ActonActivity.class,intent).setup()){
+            ShadowLooper.idleMainLooper();
+            rig.readyServer(31);
+            ShadowLooper.idleMainLooper();
+            View root=ctl.get().getWindow().getDecorView();
+            onePlusInsets(root);
+            Preview.collect(root,"acton");
+            Assert.assertEquals(2,find(root).stream().filter(t->t.getText().toString().endsWith("音色") && t.isEnabled() && t.isClickable()).count());
+            checkEnd(root,"acton");
+        }
+    }
     static void home(String base) throws Exception {
        try(ActivityController<ActonActivity> ctl=Robolectric.buildActivity(ActonActivity.class).setup()){
            ActonActivity app=ctl.get();
            ShadowLooper.idleMainLooper();
            View root=app.getWindow().getDecorView();
            if(base.equals("oneplus13"))onePlusInsets(root);
-           collect(root,base); checkEnd(root,base);
+           collect(root,"acton-"+base); checkEnd(root,"acton-"+base);
            Assert.assertEquals(3,find(root).stream().filter(t -> t.getText().toString().equals("—")).count());
            ctl.pause().stop().restart().start().resume();
            ShadowLooper.idleMainLooper();

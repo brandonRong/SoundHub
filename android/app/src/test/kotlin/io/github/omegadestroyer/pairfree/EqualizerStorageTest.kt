@@ -49,6 +49,28 @@ class EqualizerStorageTest {
     }
 
     @Test
+    fun closingTheEqWhileFreeClipIsWaitingNeverSendsToTheNextHeadset() = kotlinx.coroutines.runBlocking {
+        val writes = mutableListOf<ByteArray>()
+        val eq = Equalizer(MapStore(), this, { writes.addAll(it) })
+        val product = io.github.omegadestroyer.pairfree.protocol.huawei.HuaweiModels.of("FreeClip 2")!!
+        val talk = io.github.omegadestroyer.pairfree.protocol.huawei.HuaweiTalk(product)
+        val response = io.github.omegadestroyer.pairfree.protocol.huawei.HuaweiPacket(
+            0x2b, 0x4a, listOf(io.github.omegadestroyer.pairfree.protocol.huawei.HuaweiTlv(2, byteArrayOf(1)))
+        )
+        talk.feed(response.bytes())
+        val target = io.github.omegadestroyer.pairfree.eq.BandEqTarget(talk)
+        eq.open("clip", product.model, target.layout, target)
+        eq.select(eq.state.value!!.profiles.single { it.name == "Voices" })
+        kotlinx.coroutines.delay(Equalizer.SEND_AFTER_MS + 90)
+        assertEquals(1, writes.size)
+        assertTrue(writes.single().contentEquals(talk.eqPresetFrames("Voices")!!.single()))
+        eq.select(eq.state.value!!.profiles.single { it.name == "Bass boost" })
+        eq.open("other", null)
+        kotlinx.coroutines.delay(Equalizer.SEND_AFTER_MS + 90)
+        assertEquals(1, writes.size, "The pending FreeClip preset must be discarded on close")
+    }
+
+    @Test
     fun anAbsentKeyIsNoProfiles() {
         assertEquals(emptyList<EqProfile>(), equalizer(MapStore()).loadProfiles("H3", layout))
     }

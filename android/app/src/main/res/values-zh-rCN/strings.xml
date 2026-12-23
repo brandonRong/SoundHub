@@ -36,7 +36,7 @@
     <string name="permission_settings">打开应用设置</string>
 
     <string name="connect_title">连接耳机</string>
-    <string name="connect_hint">选择耳机。请先关闭官方 App（PeatsAudio、Soundcore）：同一时间只能有一个 App 持有控制通道。</string>
+    <string name="connect_hint">请选择耳机。如果连接不上，请先关闭原厂应用，再确认手机能通过这副耳机播放音乐。</string>
     <string name="connect">连接</string>
     <string name="connecting">连接中…</string>
     <!-- Desktop apps only (Windows, macOS): the Android app does not show it. -->
@@ -80,13 +80,13 @@
     <string name="bluetooth_off">蓝牙已关闭。</string>
     <string name="bluetooth_settings">蓝牙设置</string>
     <string name="privacy_line">无账号。不联网。任何数据都不离开这部手机。</string>
-    <string name="failed_could_not_open">无法连接 %1$s 的控制通道。若 %2$s 正在运行请关闭，确认耳机已接作音频输出，然后重试。</string>
+    <string name="failed_could_not_open">无法打开 %1$s 的控制通道。请先退出 %2$s，确认耳机已设为媒体输出，然后重试。</string>
     <string name="failed_could_not_open_airpods">无法连接 %1$s 的控制通道。请确认它们已接作音频输出（戴在耳中或充电盒打开），然后重试。</string>
     <string name="failed_lost">与 %1$s 的连接中断了。</string>
     <string name="failed_bluetooth_off">蓝牙已关闭。</string>
     <string name="failed_no_permission">声屿的蓝牙访问被关闭了。</string>
     <string name="failed_needs_newer_android">%1$s 的设置需要这部手机运行安卓 17。安卓 17 之前，只有 Android 16 QPR3 的 Pixel 以及 Android 16 的一加、OPPO、realme 手机会向应用开放耳机的通道。</string>
-    <string name="failed_hidden_by_android">这个安卓版本对应用隐藏了 %1$s 设置所需的蓝牙套接字，即使声屿已请求安卓单独向自己开放（不使用 root）。请发送连接报告，让项目了解这部手机的行为。</string>
+    <string name="failed_hidden_by_android">系统限制了 %1$s 的专用控制通道。仍可使用媒体控制，或回到首页查看日志并反馈。</string>
     <string name="failed_not_found">声屿在附近蓝牙中找不到 %1$s。请把耳机从充电盒取出，确认已接作音频输出，关闭官方 App，然后重试。</string>
     <string name="failed_no_scan_permission">为了连接 %1$s，声屿必须通过蓝牙在附近查找它，这需要你授予「发现附近设备」权限。声屿从不用它获取位置。</string>
 
@@ -2690,4 +2690,59 @@
     <string name="setting_qcy_phones_connected">已连接的手机</string>
     <string name="setting_qcy_phones_paired">已配对的手机</string>
     <string name="look_island">声屿</string>
+    <!-- SoundHub: control, pairing and diagnostics strings for the supported models. -->
+    <string name="scan_renamed_hint">蓝牙名称改过？可以回到声屿首页手动关联。也可以授权扫描附近的蓝牙广播，尝试识别型号。声屿不会用它获取位置。</string>
+    <string name="scan_renamed">扫描改过名的耳机</string>
+    <string name="scan_renamed_scanning">正在查找附近的耳机…</string>
+    <string name="scan_renamed_found">已更新耳机列表。如果还有设备未显示，请打开耳机并靠近手机。</string>
+    <string name="scan_renamed_none">未找到耳机。请开机或取出耳机，靠近手机后重试。也可以在声屿首页手动关联。</string>
+    <string name="scan_renamed_failed">扫描未能启动，请检查蓝牙是否开启。</string>
+    <string name="scan_renamed_denied">未获得附近设备权限，无法扫描耳机。</string>
+    <string name="report_detail">设备报告详情</string>
+    <string name="report_detail_concise">精简版，仅含耳机回复信息</string>
+    <string name="report_detail_medium">附带连接步骤</string>
+    <string name="report_detail_full">附带连接步骤和各条消息的收发时间，不含这些收发记录的消息正文</string>
+    <string name="setting_bose_mode_auto">自动降噪</string>
+    <string name="setting_bose_mode_auto_note">此模式下由耳机自动选择降噪强度。</string>
+    <string name="setting_bose_mode_delete">删除模式</string>
+    <string name="setting_bose_mode_delete_body">将从耳机中删除「%1$s」的名称和所有设置。删除后可以在此位置新建模式。</string>
+    <string name="setting_bose_mode_delete_confirm">删除</string>
+    <string name="setting_bose_mode_new">添加模式</string>
+    <string name="setting_bose_mode_new_note">选择名称后会在耳机中新建模式，降噪初始设为 5 级，并切换到该模式。</string>
+    <string name="setting_bose_mode_rename">当前模式名称</string>
+    <string name="setting_bose_mode_rename_note">只能从 Bose 提供的名称中选择。耳机内保存英文名称。</string>
+    <string name="setting_bose_modes_note">可添加模式、重命名当前模式或删除自建模式。Quiet 和 Aware 保留原名称，不能删除。</string>
+    <string name="setting_bose_name_commute">通勤</string>
+    <string name="setting_bose_name_focus">专注</string>
+    <string name="setting_bose_name_home">居家</string>
+    <string name="setting_bose_name_music">音乐</string>
+    <string name="setting_bose_name_outdoor">户外</string>
+    <string name="setting_bose_name_relax">放松</string>
+    <string name="setting_bose_name_run">跑步</string>
+    <string name="setting_bose_name_walk">散步</string>
+    <string name="setting_bose_name_work">工作</string>
+    <string name="setting_bose_name_workout">健身</string>
+    <string name="setting_group_bose_modes">模式管理</string>
+    <string name="setting_hw_cycle">循环切换的降噪模式</string>
+    <string name="setting_hw_moderate">适中</string>
+    <string name="setting_hw_intelligent">智能</string>
+    <string name="vendor_custom">自定义</string>
+    <string name="vendor_bass_boost_4">低音增强+</string>
+    <string name="vendor_clear_bass">清晰低音</string>
+    <string name="action_ai_ask">询问 AI</string>
+    <string name="action_ai_translate_conversation">面对面翻译</string>
+    <string name="action_ai_translate_live">实时翻译</string>
+    <string name="vendor_adventure_games">冒险游戏</string>
+    <string name="vendor_battle_royale_games">战术竞技游戏</string>
+    <string name="vendor_brilliance">明亮</string>
+    <string name="vendor_competitive_games">竞技游戏</string>
+    <string name="vendor_loudness">响度</string>
+    <string name="vendor_neutral">自然</string>
+    <string name="vendor_racing_games">赛车游戏</string>
+    <string name="vendor_shooting_games">射击游戏</string>
+    <string name="vendor_smooth">柔和</string>
+    <string name="vendor_smooth_treble">柔和高音</string>
+    <string name="vendor_strategy_games">策略游戏</string>
+    <string name="vendor_v_shape">V 形音效</string>
+    <string name="vendor_warm">温暖</string>
 </resources>

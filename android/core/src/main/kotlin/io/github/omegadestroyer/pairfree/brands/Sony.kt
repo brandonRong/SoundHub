@@ -121,6 +121,17 @@ class SonyDriver(host: DriverHost, private val device: Paired) : TalkDriver<Sony
      */
     override val followsEqReports: Boolean get() = true
 
+    override fun prioritizeControls(talk: SonySession): Boolean =
+        (device.model == "WH-1000XM3" || device.model == "WF-1000XM3") && talk.noise != null
+
+    /** One NCASM change and one explicit read, leaving the displayed state to the reply. */
+    fun applyScene(scene: SonyScene): Boolean {
+        val active = talk ?: return false
+        val command = active.scenePacket(scene) ?: return false
+        val read = active.sceneRead() ?: return false
+        return send(active, listOf(command), listOf(read))
+    }
+
     /** Sony's EQ target hands over message payloads; they go through the talk's queue. */
     override fun sendEq(frames: List<ByteArray>) {
         val talk = talk ?: return

@@ -18,7 +18,11 @@ import java.util.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=35,qualifiers="zh-rCN-w360dp-h800dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-public class Preview { public static class TestHome extends IslandActivity { int which=-1;String addr;protected void openAudio(int n,String a){which=n;addr=a;} protected void releaseAudio(){} }
+public class Preview { public static class TestHome extends IslandActivity { int which=-1;String addr;protected void openAudio(int n,String a){which=n;addr=a;} protected void releaseAudio(){}
+       protected String recentPower(int slot,String address){
+           return slot==2 && address.equals("10:10:25:12:30:02") ? "左92%  右88%  盒75%  ·  10:18" : null;
+       }
+   }
    static List<TextView> find(View v){
        List<TextView> set=new ArrayList<>();
        if(v.getVisibility()!=View.VISIBLE)return set;
@@ -153,6 +157,21 @@ public class Preview { public static class TestHome extends IslandActivity { int
            for(TextView v:find(root))if("控制".equals(v.getText().toString()))keys.add(v);
            Assert.assertEquals(8, keys.size());
            collect(root,"paired");
+           var audio=home.getSystemService(android.media.AudioManager.class);
+           FeatureRoutes.output(audio,"10:10:25:12:30:02");
+           home.onWindowFocusChanged(true);
+           ShadowLooper.idleMainLooper();
+           collect(root,"playing");
+           Assert.assertTrue(find(root).stream().anyMatch(t->t.getText().toString().contains("左92%")));
+           var now=find(root).stream().filter(t->"当前输出的媒体控制".equals(t.getContentDescription())).findFirst().orElseThrow();
+           now.performClick();
+           var open=Shadows.shadowOf(home).getNextStartedActivity();
+           Assert.assertEquals("10:10:25:12:30:02",open.getStringExtra("address"));
+           Assert.assertEquals(2,open.getIntExtra("slot",-1));
+           FeatureRoutes.output(audio,"10:10:25:12:30:01");
+           now.performClick();
+           Assert.assertNull(Shadows.shadowOf(home).getNextStartedActivity());
+           Assert.assertFalse(find(root).stream().anyMatch(t->t.getText().toString().contains("左92%")));
            for(int i=0;i<3;i++){
              keys.get(i).performClick();
              Assert.assertEquals(i,home.which); Assert.assertEquals("10:10:25:12:30:0"+i,home.addr);

@@ -23,8 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.viewinterop.AndroidView
-import io.github.omegadestroyer.pairfree.island.IslandArt
 import io.github.omegadestroyer.pairfree.island.IslandModels
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -87,7 +85,8 @@ internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, lo
     val state by vm.connection.state.collectAsStateWithLifecycle()
     val model = remember(device, state.firmware?.code, state.firmware?.text, state.supports(Command.BATTERY_RIGHT)) { modelOf(device, state) }
     LaunchedEffect(device.address, model) { vm.openEqualizer(device, model) }
-    val eq by vm.equalizer.state.collectAsStateWithLifecycle()
+    val currentEq by vm.equalizer.state.collectAsStateWithLifecycle()
+    val eq = currentEq?.takeIf { vm.equalizer.openFor == device.address }
     val extra by vm.connection.extra.collectAsStateWithLifecycle()
     val soundcore = extra as? SoundcoreState
     val brandSettings by vm.connection.settings.collectAsStateWithLifecycle()
@@ -105,6 +104,7 @@ internal fun ConnectedScreen(vm: AppViewModel, device: Paired, live: Boolean, lo
     ConnectedScreen(
         device, state, vm, eq, vm.equalizer, live = live, touch = soundcore?.let(SoundcoreTouch::of), settings = settings,
         status = status?.takeIf { it.address == device.address }, localSleep = localSleep,
+        listening = if (live) vm.listeningOptions(device, eq) else null,
     )
 }
 
@@ -126,6 +126,7 @@ internal fun ConnectedScreen(
     settings: List<SettingGroup> = emptyList(),
     status: StatusUi? = null,
     localSleep: LocalSleepSelection? = null,
+    listening: ListeningOptions? = null,
 ) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
     var fitTest by rememberSaveable { mutableStateOf(false) }
@@ -198,7 +199,7 @@ internal fun ConnectedScreen(
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             when (tab) {
-                Tab.HOME -> HomeScreen(device, state, model, actions, live, eq, settings) { tab = Tab.SOUND }
+                Tab.HOME -> HomeScreen(device, state, model, actions, live, eq, settings, listening) { tab = Tab.SOUND }
                 // With no equalizer to offer yet, a recording from the official app adds it.
                 Tab.SOUND -> SoundScreen(
                     eq, eqActions, if (Brands[device.brand].offersRecording) actions::openCapture else null, settings, actions::changeSetting,
@@ -255,6 +256,7 @@ private fun HomeScreen(
     live: Boolean,
     eq: EqState?,
     settings: List<SettingGroup>,
+    listening: ListeningOptions?,
     onOpenSound: () -> Unit,
 ) {
     val form = model?.form ?: Form.EARBUDS
@@ -276,12 +278,7 @@ private fun HomeScreen(
             })
         }
 
-        if (portrait >= 0) {
-            androidx.compose.runtime.key(portrait) {
-                AndroidView(factory = { IslandArt(it, portrait) },
-                    modifier = Modifier.fillMaxWidth().height(132.dp))
-            }
-        }
+        if (portrait >= 0) IslandControls(device, portrait)
 
         // The phone is not playing through these earbuds: offer to make it (issue #48).
         if (live) SoundLinkCard(device.address)
@@ -323,7 +320,9 @@ private fun HomeScreen(
             // The older Beats (BCD) have no battery or noise control that PairFree reads: say so instead of waiting for ever.
             if (AppleModels.bcd(device.name) != null) Label(stringResource(R.string.beats_bcd_home))
             else if (state.pairing == 0) Label(stringResource(R.string.waiting_pairing))
-            else if (!reportOnly) Label(stringResource(R.string.reading))
+            else if (portrait >= 0 && live && !reportOnly) {
+                WaitingForBattery(device, portrait, state.values.isNotEmpty() || settings.isNotEmpty() || eq != null)
+            } else if (!reportOnly && live) Label(stringResource(R.string.reading))
         } else {
             Panel {
                 Label(stringResource(R.string.battery))
@@ -336,6 +335,7 @@ private fun HomeScreen(
             }
         }
 
+        if (listening != null) ListeningPanel(device, listening)
         if (state.supports(Command.ANC_MODE) && model?.code != "A3954") NoiseControl(state, actions)
         SettingGroups(settings, SettingTab.HOME, actions::changeSetting)
         eq?.let { SoundCard(it, onOpenSound) }

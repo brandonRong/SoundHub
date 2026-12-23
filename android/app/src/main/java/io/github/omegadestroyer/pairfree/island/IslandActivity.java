@@ -33,7 +33,11 @@ public abstract class IslandActivity extends IslandPage {
     private final Set<BluetoothDevice> live = new HashSet<>();
     private BluetoothAdapter adapter;
     private BluetoothProfile a2dp;
-    private TextView summary, access;
+    private TextView summary, subtitle, access, mediaKey, chooseKey;
+    private LinearLayout outputRow;
+    private MediaOutput.Watch outputWatch;
+    private String activeAddress;
+    private int activeSlot = -1;
     private boolean on, visible;
     private int pending = -1;
     private SharedPreferences prefs;
@@ -69,6 +73,7 @@ public abstract class IslandActivity extends IslandPage {
         if(Build.VERSION.SDK_INT>=33) registerReceiver(changes,f,Context.RECEIVER_EXPORTED);
         else registerReceiver(changes,f);
         watchAudio();
+        outputWatch = new MediaOutput.Watch(this, this::refreshOutput);
     }
     private void watchAudio() {
         if (adapter!=null && allowed() && a2dp==null) {
@@ -83,6 +88,7 @@ public abstract class IslandActivity extends IslandPage {
     @Override protected void onStop() {
         visible=false;
         unregisterReceiver(changes);
+        if (outputWatch != null) { outputWatch.close(); outputWatch = null; }
         if(a2dp!=null){ adapter.closeProfileProxy(BluetoothProfile.A2DP,a2dp); a2dp=null; }
         super.onStop();
     }
@@ -90,7 +96,6 @@ public abstract class IslandActivity extends IslandPage {
         for(List<BluetoothDevice> list:matches) list.clear();
         selectable.clear();
         on=false;
-        int linked=0;
         live.clear();
         try {
             on=allowed() && adapter!=null && adapter.isEnabled();
@@ -111,12 +116,34 @@ public abstract class IslandActivity extends IslandPage {
                     if((audio || pods || live.contains(d)) && canAssociate(name)) selectable.add(d);
                 }
             }
-        } catch(SecurityException lost) { on=false; }
+        } catch(SecurityException | IllegalStateException lost) {
+            on=false;
+            for(List<BluetoothDevice> list:matches) list.clear();
+            selectable.clear();
+        }
+        refreshOutput();
+    }
+
+    protected String recentPower(int slot, String address) { return null; }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if(hasFocus && visible) refreshOutput();
+    }
+
+    protected final void refreshOutput() {
+        if (!visible || outputRow == null) return;
+        String route = on ? MediaOutput.address(this) : null;
+        int linked = 0;
+        activeSlot = -1;
+        activeAddress = null;
         for(int i=0;i<COUNT;i++) {
             List<BluetoothDevice> targets=matches.get(i);
-            boolean active=on && !Collections.disjoint(live,targets);
+            boolean output = route != null && targets.stream().anyMatch(d -> route.equals(d.getAddress()));
+            if(output) { activeSlot = i; activeAddress = route; }
+            boolean active=on && (output || !Collections.disjoint(live,targets));
             if(active)linked++;
-            state[i].setText(!allowed()?"等待授权":!on?"蓝牙已关":active?"音频已连接":targets.isEmpty()?"尚未配对":targets.size()>1?"选择设备":"已配对");
+            state[i].setText(!allowed()?"等待授权":!on?"蓝牙已关":output?"当前输出":active?"音频已连接":targets.isEmpty()?"尚未配对":targets.size()>1?"选择设备":"已配对");
             state[i].setTextColor(active?pine:secondary);
             action[i].setText(!allowed()?"授权":!on?"开启":targets.isEmpty()?"配对":"控制");
             action[i].setContentDescription(NAME[i]+" "+action[i].getText());
@@ -124,11 +151,35 @@ public abstract class IslandActivity extends IslandPage {
             action[i].setTextColor(active?paper:pine);
             action[i].setBackground(shape(active?pine:mint,18));
         }
-        summary.setText(!allowed()?"允许「附近设备」权限后，显示蓝牙连接状态":!on?"请先开启蓝牙":
-            linked>0?linked+" 台音频已连接  ·  点照片可换图":"点设备进入控制，点照片可换图");
+        String power = activeSlot < 0 ? null : recentPower(activeSlot, activeAddress);
+        String heading = activeSlot >= 0 ? NAME[activeSlot] :
+                linked > 0 ? linked + " 台已连接" : "我的设备";
+        String hint = activeSlot >= 0 ? (power == null ? "当前媒体输出" : power) :
+                linked > 0 ? "尚未确认当前输出" : "点设备进入控制，点照片换图";
+        summary.setText(!allowed() ? "授权附近设备后，可查看连接状态" : !on ? "请先开启蓝牙" : heading);
+        summary.setTextColor(on && activeSlot >= 0 ? paper : ink);
+        subtitle.setText(hint);
+        subtitle.setTextColor(activeSlot >= 0 ? color(0xffd1ede2,0xff163e32) : secondary);
+        subtitle.setVisibility(on ? View.VISIBLE : View.GONE);
+        mediaKey.setVisibility(activeSlot >= 0 ? View.VISIBLE : View.GONE);
+        chooseKey.setVisibility(on ? View.VISIBLE : View.GONE);
+        chooseKey.setText(activeSlot < 0 ? "选择输出" : "切换");
+        chooseKey.setContentDescription("切换媒体输出");
+        outputRow.setBackground(shape(activeSlot >= 0 ? pine : tint, 18));
         access.setText(!allowed()?"授权蓝牙":"蓝牙设置");
         access.setContentDescription(access.getText());
     }
+    private void nowPlaying() {
+        int was = activeSlot;
+        String target = activeAddress;
+        refresh();
+        if(was < 0 || was != activeSlot || !Objects.equals(target, activeAddress)) {
+            message("媒体输出已变化，请重新选择");
+            return;
+        }
+        openMedia(was, target);
+    }
+
     private void request(int n) {
         pending=n;
         requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},72);
@@ -162,6 +213,9 @@ public abstract class IslandActivity extends IslandPage {
         b.show();
     }
     private void pick(int n,List<BluetoothDevice> devices,boolean save) {
+        pick(n,devices,save,false);
+    }
+    private void pick(int n,List<BluetoothDevice> devices,boolean save,boolean media) {
         if(!allowed())return;
         String[] lines=new String[devices.size()];
         devices.sort(Comparator.<BluetoothDevice,Boolean>comparing(d->!live.contains(d))
@@ -176,6 +230,7 @@ public abstract class IslandActivity extends IslandPage {
         } catch(SecurityException e) { refresh();return; }
         new AlertDialog.Builder(this).setTitle("请选择你的 "+NAME[n]).setItems(lines,(box,i)->{
             BluetoothDevice d=devices.get(i);
+            if(media){media(n,d);return;}
             if(!save){go(n,d);return;}
             new AlertDialog.Builder(this).setTitle("确认设备型号").setMessage("确认 "+lines[i]+" 是 "+NAME[n]+" 后再继续。长按卡片可解除关联。")
                 .setPositiveButton("关联",(a,j)->{
@@ -200,8 +255,14 @@ public abstract class IslandActivity extends IslandPage {
         else if(slot==ACTON) startActivity(new Intent(this,ActonActivity.class).putExtra("address",d.getAddress()));
         else openAudio(slot,d.getAddress());
     }
+    private void media(int slot, BluetoothDevice device) {
+        refresh();
+        if(!on || !matches.get(slot).contains(device)) { message("配对信息已变化，请重新选择"); return; }
+        openMedia(slot, device.getAddress());
+    }
+
     protected void openMedia(int slot, String address) {
-        startActivity(new Intent(this,MediaActivity.class).putExtra("slot",slot).putExtra("address",address));
+        MediaActivity.open(this, slot, address);
     }
     private void settings(boolean app) {
         try {startActivity(app?new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())):new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));}
@@ -225,9 +286,13 @@ public abstract class IslandActivity extends IslandPage {
         if (APP[n]!=null) {
             items.add("打开 "+APP[n]); handlers.add(()->vendor(n));
         }
-        if (isAirPods(n) && allowed() && matches.get(n).size()==1) {
-            String address=matches.get(n).get(0).getAddress();
-            items.add("使用手机媒体控制"); handlers.add(()->openMedia(n,address));
+        if (allowed() && !matches.get(n).isEmpty()) {
+            ArrayList<BluetoothDevice> targets = new ArrayList<>(matches.get(n));
+            items.add(isAirPods(n) ? "媒体控制与开盖估算" : "使用手机媒体控制");
+            handlers.add(() -> {
+                if(targets.size()==1) media(n,targets.get(0));
+                else pick(n,targets,false,true);
+            });
         }
         items.add("功能说明"); handlers.add(()->new AlertDialog.Builder(this).setTitle(NAME[n])
                 .setMessage(DETAIL[n]+(APP[n]==null?"":"\n\n控制项以实际读数为准。打开原厂耳机应用会释放声屿的控制通道。"))
@@ -246,14 +311,14 @@ public abstract class IslandActivity extends IslandPage {
                 .setNegativeButton("关闭",null).show();
     }
     private void about(){
-        new AlertDialog.Builder(this).setTitle("声屿  1.1")
-            .setMessage("先在系统蓝牙中完成配对。点控制进入设备页，点照片可换图，长按卡片可查看功能说明。找不到已改名设备时，点配对再选「关联设备」。\n\n控制连接失败时，请先退出原厂应用。耳机状态通知和后台运行按需开启。媒体控制只在系统输出匹配时可用。\n\n本应用无联网权限。打开网页和提交反馈需由你操作。应用内的本机日志可暂停、清空和导出。\n\n基于 PairFree "+FeedbackReport.BASE+"，遵循 GNU GPL v3。Acton III 参考 anpct/marshall-acton3-ble（MIT）。本应用与各品牌无隶属关系。")
+        new AlertDialog.Builder(this).setTitle("声屿  " + io.github.omegadestroyer.pairfree.BuildConfig.VERSION_NAME)
+            .setMessage("先在系统蓝牙中完成配对。点控制进入设备页，点照片可换图，长按卡片可查看功能说明。找不到已改名设备时，点配对再选「关联设备」。\n\n首页可切换媒体输出。实际电量读数会在当前输出下保留最多 30 分钟，时间是本次首次读到电量或电量变化的时刻。长按设备可直接使用媒体控制。专用连接失败时，请先退出原厂应用。\n\n本应用无联网权限。打开网页和提交反馈需由你操作。应用内的本机日志可暂停、清空和导出。\n\n基于 PairFree "+FeedbackReport.BASE+"，遵循 GNU GPL v3。Acton III 参考 anpct/marshall-acton3-ble（MIT）。本应用与各品牌无隶属关系。")
             .setPositiveButton("完成",null).setNeutralButton("应用设置",(d,i)->settings(true))
             .setNegativeButton("开源许可",(d,i)->licenses()).show();
     }
     private void updates() {
         new AlertDialog.Builder(this).setTitle("版本与更新")
-            .setItems(new String[]{"声屿 1.1  ·  项目与更新记录","PairFree  ·  最新正式版",
+            .setItems(new String[]{"声屿 " + io.github.omegadestroyer.pairfree.BuildConfig.VERSION_NAME + "  ·  项目与更新记录","PairFree  ·  最新正式版",
                     "对比 "+FeedbackReport.BASE+" 之后的改动"},(d,which)->{
                 if (which==0) browser(FeedbackReport.PROJECT);
                 else if(which==1) browser(FeedbackReport.UPSTREAM+"/releases/latest");
@@ -280,7 +345,20 @@ public abstract class IslandActivity extends IslandPage {
         heading.addView(new Space(this),lp(8,1,0));
         access=button("蓝牙设置",paper,pine,()->{if(allowed())settings(false);else request(-1);});
         heading.addView(access,lp(-2,-2,0));
-        summary=label("",13,secondary,false);add(body,summary,11);
+        outputRow=row(false);
+        outputRow.setPadding(dp(12),dp(5),dp(6),dp(5));
+        LinearLayout current=row(true);
+        summary=label("",14,ink,true);
+        subtitle=label("",compact?11:12,secondary,false);
+        add(current,summary,0);add(current,subtitle,2);
+        outputRow.addView(current,flex());
+        mediaKey=button("媒体",pine,paper,this::nowPlaying);
+        mediaKey.setContentDescription("当前输出的媒体控制");
+        outputRow.addView(mediaKey,lp(-2,-2,0));
+        outputRow.addView(new Space(this),lp(6,1,0));
+        chooseKey=button("切换",pine,mint,()->MediaOutput.choose(this));
+        outputRow.addView(chooseKey,lp(-2,-2,0));
+        add(body,outputRow,10);
         LinearLayout pair=null;
         boolean grid=!compact && conf.screenWidthDp>=370;
         boolean shortCard=grid && conf.screenWidthDp>=390 && conf.fontScale<=1.05f;
@@ -294,7 +372,7 @@ public abstract class IslandActivity extends IslandPage {
             if(shortCard)card.setPadding(dp(9),dp(9),dp(9),dp(9));
             else card.setPadding(pad,grid?dp(5):pad,pad,grid?dp(7):pad);
             if(grid) {
-                if(i%2==0){pair=row(false);pair.setBaselineAligned(false);add(body,pair,i==0?16:10);}
+                if(i%2==0){pair=row(false);pair.setBaselineAligned(false);add(body,pair,shortCard?8:i==0?14:10);}
                 else pair.addView(new Space(this),lp(10,1,0));
                 pair.addView(card,flex());
             } else add(body,card,i==0?16:10);
@@ -320,7 +398,7 @@ public abstract class IslandActivity extends IslandPage {
                 more.setPadding(0,dp(3),dp(6),0);
                 if(i==ACTON)more.setTextColor(0xff9baba6);
                 frame.addView(more,new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.END|Gravity.TOP));
-                card.addView(frame,lp(-1,88,0));
+                card.addView(frame,lp(-1,81,0));
                 LinearLayout contents=row(false);
                 LinearLayout info=row(true);
                 info.setPadding(dp(2),0,dp(2),0);

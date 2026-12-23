@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.omegadestroyer.pairfree.island;
 
-import android.Manifest;
+import android.content.Context;
 import android.bluetooth.BluetoothAdapter;
-import android.content.pm.PackageManager;
+import android.content.Intent;
 import android.media.*;
 import android.os.*;
 import android.view.*;
@@ -12,7 +12,7 @@ import java.util.*;
 
 import static io.github.omegadestroyer.pairfree.island.IslandModels.*;
 
-/** The phone owns playback. Do not send the Go 3 commands intended for JBL headphones. */
+/** Independent of vendor control sessions, with a fresh route check before every action. */
 public final class MediaActivity extends IslandPage {
     private AudioManager audio;
     private String address;
@@ -21,19 +21,18 @@ public final class MediaActivity extends IslandPage {
     private final ArrayList<View> playback = new ArrayList<>();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable update = this::refresh;
-    private final AudioDeviceCallback devices = new AudioDeviceCallback() {
-        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] added) { refresh(); }
-        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) { refresh(); }
-    };
-    private final AudioManager.AudioPlaybackCallback players = new AudioManager.AudioPlaybackCallback() {
-        @Override public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> configs) { refresh(); }
-    };
+    private MediaOutput.Watch watch;
+    private PodMeter meter;
+
+    public static void open(Context context, int slot, String address) {
+        context.startActivity(new Intent(context, MediaActivity.class).putExtra("slot", slot).putExtra("address", address));
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         address = getIntent().getStringExtra("address");
         slot = getIntent().getIntExtra("slot", -1);
-        if ((slot != GO && !isAirPods(slot)) || !BluetoothAdapter.checkBluetoothAddress(address)) {
+        if (slot < 0 || slot >= COUNT || !BluetoothAdapter.checkBluetoothAddress(address)) {
             finish(); return;
         }
         audio = getSystemService(AudioManager.class);
@@ -64,9 +63,16 @@ public final class MediaActivity extends IslandPage {
         mediaButton(transport, "下一首", KeyEvent.KEYCODE_MEDIA_NEXT);
         add(group, transport, 16);
         add(group, label("仅在系统媒体输出匹配时启用。按键控制手机当前播放器，切歌等操作取决于播放器支持情况。", 13, secondary, false), 14);
-        if (isAirPods(slot)) add(body, label("此页可直接控制媒体。耳机电量等功能另需 Apple 控制通道，一加手机通常需要 Android 16 或更高版本。", 13, secondary, false), 15);
-        add(body, button("蓝牙设置", paper, pine, this::bluetoothSettings), 16);
-        add(body, button("重新检查输出", pine, mint, this::refresh), 10);
+        if (isAirPods(slot)) {
+            meter = new PodMeter(this, slot);
+            add(body, label("专用通道可用时，请在耳机控制页查看分耳电量。开盖估算无需打开专用通道。", 13, secondary, false), 12);
+        }
+        LinearLayout tools = row(false);
+        tools.addView(button("切换输出", paper, pine, () -> MediaOutput.choose(this)), flex());
+        tools.addView(new Space(this), lp(8,1,0));
+        tools.addView(button("重新检查输出", pine, mint, this::refresh), flex());
+        add(body, tools, 16);
+        add(body, button("蓝牙设置", pine, tint, this::bluetoothSettings), 10);
         IslandLog.record(this, slot, IslandLog.Event.MEDIA);
     }
 
@@ -84,15 +90,25 @@ public final class MediaActivity extends IslandPage {
     @Override protected void onStart() {
         super.onStart();
         if (audio == null) return;
-        audio.registerAudioDeviceCallback(devices, main);
-        audio.registerAudioPlaybackCallback(players, main);
+        if (meter != null) meter.visible(true);
+        watch = new MediaOutput.Watch(this, this::refresh);
         refresh();
     }
+    @Override protected void onResume() {
+        super.onResume();
+        refresh();
+    }
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) refresh();
+    }
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(request, permissions, grants);
+        if (meter != null && request == PodMeter.PERMISSION) meter.afterPermission();
+    }
     @Override protected void onStop() {
-        if (audio != null) {
-            audio.unregisterAudioDeviceCallback(devices);
-            audio.unregisterAudioPlaybackCallback(players);
-        }
+        if (watch != null) { watch.close(); watch = null; }
+        if (meter != null) meter.visible(false);
         main.removeCallbacks(update);
         super.onStop();
     }
@@ -103,30 +119,7 @@ public final class MediaActivity extends IslandPage {
     }
 
     boolean matchesOutput() {
-        if (audio == null || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
-            return false;
-        try {
-            if (Build.VERSION.SDK_INT >= 33) {
-                AudioAttributes music = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
-                List<AudioDeviceInfo> outputs = audio.getAudioDevicesForAttributes(music);
-                return outputs.size() == 1 && matches(outputs.get(0));
-            }
-            MediaRouter router = getSystemService(MediaRouter.class);
-            if (router == null || router.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO).getDeviceType()
-                    != MediaRouter.RouteInfo.DEVICE_TYPE_BLUETOOTH) return false;
-            AudioDeviceInfo only = null;
-            for (AudioDeviceInfo device : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-                if (device.getType() != AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) continue;
-                if (only != null) return false;
-                only = device;
-            }
-            return only != null && matches(only);
-        } catch (SecurityException | IllegalStateException e) { return false; }
-    }
-
-    private boolean matches(AudioDeviceInfo info) {
-        return info.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && address.equalsIgnoreCase(info.getAddress());
+        return address != null && address.equalsIgnoreCase(MediaOutput.address(this));
     }
 
     private static void enable(View view, boolean on) {
@@ -136,6 +129,7 @@ public final class MediaActivity extends IslandPage {
     private boolean refresh() {
         if (audio == null || route == null) return false;
         boolean active = matchesOutput();
+        if (meter != null) meter.output(active);
         route.setText(active ? "当前媒体输出与设备匹配" : "无法确认此设备为媒体输出，请在系统中选择后重试");
         route.setTextColor(active ? pine : secondary);
         int stream = AudioManager.STREAM_MUSIC;

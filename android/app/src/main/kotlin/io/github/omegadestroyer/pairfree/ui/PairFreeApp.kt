@@ -44,6 +44,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.omegadestroyer.pairfree.AppViewModel
 import io.github.omegadestroyer.pairfree.R
 import io.github.omegadestroyer.pairfree.brands.Brands
+import io.github.omegadestroyer.pairfree.island.IslandModels
 import io.github.omegadestroyer.pairfree.bluetooth.LinkStatus
 import io.github.omegadestroyer.pairfree.bluetooth.Paired
 import io.github.omegadestroyer.pairfree.capture.Capture
@@ -140,18 +141,31 @@ private fun NotConnectedScreen(vm: AppViewModel, status: LinkStatus) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Image(
-            deviceArtPainter(R.drawable.device_h3_case),
-            contentDescription = null,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .size(width = 150.dp, height = 120.dp),
-        )
-        Text(stringResource(R.string.connect_title), style = Look.type.title)
-        Text(stringResource(R.string.connect_hint), style = Look.type.small, color = Look.colors.secondaryText)
+        val target = when (status) {
+            is LinkStatus.Connecting -> status.device
+            is LinkStatus.Failed -> status.device
+            else -> null
+        }?.takeIf { wanted -> paired.any { it.address == wanted.address && it.name == wanted.name } }
+        val slot = IslandModels.identify(target?.name)
+        if (target != null && slot >= 0) {
+            Text(target.shownName, style = Look.type.title)
+            if (status is LinkStatus.Connecting) Label("正在打开专用控制通道，媒体控制可单独使用。")
+            IslandControls(target, slot)
+        } else {
+            Image(
+                deviceArtPainter(R.drawable.device_h3_case),
+                contentDescription = null,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .size(width = 150.dp, height = 120.dp),
+            )
+            Text(stringResource(R.string.connect_title), style = Look.type.title)
+            Text(stringResource(R.string.connect_hint), style = Look.type.small, color = Look.colors.secondaryText)
+        }
         failure(status)?.let { message ->
             Panel {
                 Text(message, color = Look.colors.destructive)
+                if (slot >= 0) ConnectionFeedback()
                 // What PairFree tried, for any brand, so a failure can be looked into (issue #3).
                 vm.connectionReport()?.let { report ->
                     var copied by remember(status) { mutableStateOf(false) }

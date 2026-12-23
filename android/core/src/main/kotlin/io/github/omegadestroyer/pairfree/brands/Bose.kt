@@ -7,6 +7,7 @@ import io.github.omegadestroyer.pairfree.protocol.Command
 import io.github.omegadestroyer.pairfree.protocol.EarbudState
 import io.github.omegadestroyer.pairfree.protocol.Form
 import io.github.omegadestroyer.pairfree.protocol.Model
+import io.github.omegadestroyer.pairfree.protocol.bose.BoseFunction
 import io.github.omegadestroyer.pairfree.protocol.bose.BoseModels
 import io.github.omegadestroyer.pairfree.protocol.bose.BosePacket
 import io.github.omegadestroyer.pairfree.protocol.bose.BoseService
@@ -45,6 +46,17 @@ class BoseDriver(host: DriverHost) : TalkDriver<BosePacket, BoseTalk>(host) {
     val session: BoseSession? get() = talk?.session
 
     override fun talk(opened: ControlLink): BoseTalk = BoseTalk()
+
+    override fun prioritizeControls(talk: BoseTalk): Boolean = talk.session.productId == 0x4064
+
+    /** Validate the whole snapshot again at tap time. Volume and mode never enter this queue. */
+    fun applyTone(previous: BoseTone, desired: BoseTone): Boolean {
+        val active = talk ?: return false
+        if (active.session.currentTone() != previous) return false
+        val changes = active.session.tonePackets(desired.levels) ?: return false
+        if (changes.isEmpty()) return false
+        return send(active, changes, listOf(BosePacket.get(BoseFunction.SETTINGS_RANGE_CONTROL)))
+    }
 
     /** The fit test's start goes through the talk's queue like any other message. */
     override fun sendEq(frames: List<ByteArray>) {

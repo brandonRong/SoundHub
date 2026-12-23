@@ -54,11 +54,14 @@ private class HuaweiDriver(host: DriverHost, private val product: HuaweiProduct)
 
     override val followsEqReports: Boolean get() = true
 
+    override fun prioritizeControls(talk: HuaweiTalk): Boolean = product.id == "FreeClip 2"
+
     override fun eqSource(device: Paired, model: Model?): EqSource? {
         val current = talk ?: return null
         if (current.eqPresetNames.isEmpty() && current.eqBandsHz.isEmpty()) return null
         val target = BandEqTarget(current)
-        return EqSource(listOf(current.eqPresetNames, current.eqBandsHz, current.eqPresetGains), target.layout, target) { existing ->
+        // A reconnection may advertise the same presets. Its live read-back belongs to a new talk.
+        return EqSource(listOf(current, current.eqPresetNames, current.eqBandsHz, current.eqPresetGains), target.layout, target) { existing ->
             current.eqReport?.let { target.reportedAs(it, existing) }
         }
     }

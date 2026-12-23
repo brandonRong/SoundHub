@@ -54,6 +54,7 @@ public class BoseSession : FitTest {
     private var cnc: ByteArray? = null
     private var anr: Int? = null
     private var eq: List<EqBand> = emptyList()
+    private var threeBandReport = false
     private var multipoint: Int? = null
     private var sidetone: ByteArray? = null
     private var autoPlayPause: Boolean? = null
@@ -188,7 +189,10 @@ public class BoseSession : FitTest {
             BoseFunction.SETTINGS_VOICE_PROMPTS -> if (p.isNotEmpty()) voicePrompts = p.u8(0)
             BoseFunction.SETTINGS_CNC -> if (p.size >= 3) cnc = p.copyOf()
             BoseFunction.SETTINGS_ANR -> if (p.isNotEmpty()) anr = p.u8(0)
-            BoseFunction.SETTINGS_RANGE_CONTROL -> eq = rangeControl(p)
+            BoseFunction.SETTINGS_RANGE_CONTROL -> {
+                eq = rangeControl(p)
+                threeBandReport = p.size == 3 * EQ_BAND
+            }
             BoseFunction.SETTINGS_MULTIPOINT -> if (p.isNotEmpty()) multipoint = p.u8(0)
             BoseFunction.SETTINGS_SIDETONE -> if (p.size >= 2) sidetone = p.copyOf()
             BoseFunction.SETTINGS_AUTO_PLAY_PAUSE -> if (p.isNotEmpty()) autoPlayPause = p.u8(0) == 1
@@ -396,6 +400,28 @@ public class BoseSession : FitTest {
         if (bits and 2 != 0) add(VOLUME_CONTROL.getValue(2))
         if (bits and 3 == 3) add(VOLUME_CONTROL.getValue(3))
         VOLUME_CONTROL[current]?.let { if (it !in this) add(it) }
+    }
+
+    /** A multi-band change is possible only with exactly one valid response per band.
+     * Build the entire request before queueing any part. Keep the reported state until the device answers.
+     */
+    public fun threeBandTone(): List<Int>? {
+        if (!threeBandReport || eq.size != 3) return null
+        return (0..2).map { id ->
+            val band = eq.singleOrNull { it.id == id } ?: return null
+            band.value.takeIf { it in band.min..band.max } ?: return null
+        }
+    }
+
+    public fun tonePackets(levels: List<Int>): List<BosePacket>? {
+        val current = threeBandTone() ?: return null
+        if (levels.size != current.size) return null
+        return levels.mapIndexedNotNull { id, value ->
+            val band = eq.first { it.id == id }
+            if (value !in band.min..band.max) return null
+            if (current[id] == value) null
+            else BosePacket.setGet(BoseFunction.SETTINGS_RANGE_CONTROL, value and 0xFF, id)
+        }
     }
 
     /** On-head detection: the switch, and the automatic play, answer and transparency the headphones have. */

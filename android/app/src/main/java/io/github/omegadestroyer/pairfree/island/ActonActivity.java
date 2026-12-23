@@ -58,7 +58,8 @@ public final class ActonActivity extends Activity implements ActonLink.Listener 
     private boolean visible, resumeLink;
     private Reading latest;
     private TextView state, message;
-    private Button sync, find;
+    private Button sync, find, tones, saveTone;
+    private static final String[] FAVORITES = {"桌面", "客厅", "夜听"};
     private AlertDialog dialog;
     private int page, panel, ink, secondary, accent, onAccent, highlight, track;
 
@@ -260,6 +261,10 @@ public final class ActonActivity extends Activity implements ActonLink.Listener 
     }
 
     private void controls(boolean enabled) {
+        for (Button key : new Button[]{tones, saveTone}) {
+            key.setEnabled(enabled);
+            key.setAlpha(enabled ? 1f : .4f);
+        }
         for (Knob k : Knob.values()) {
             int i = k.ordinal();
             bars[i].setEnabled(enabled);
@@ -301,6 +306,69 @@ public final class ActonActivity extends Activity implements ActonLink.Listener 
                         if (visible && latest == snapshot && sync.isEnabled()) controls(true);
                     }).show();
         } else send(k, value);
+    }
+
+    private String key(int i) { return "tone." + speaker.getAddress() + "." + i; }
+
+    private Tone stored(int i) {
+        return Tone.decode(getSharedPreferences("island", MODE_PRIVATE).getInt(key(i), -1));
+    }
+
+    private void save() {
+        Reading snapshot = latest;
+        if (!visible || speaker == null || snapshot == null || !saveTone.isEnabled()) return;
+        Tone now = new Tone(snapshot.bass, snapshot.treble);
+        String[] labels = new String[FAVORITES.length];
+        for (int i = 0; i < labels.length; i++) {
+            Tone old = stored(i);
+            labels[i] = FAVORITES[i] + "   " + (old == null ? "尚未保存" : old.label());
+        }
+        dialog = new AlertDialog.Builder(this).setTitle("保存音色到本机")
+                .setItems(labels, (d, i) -> {
+                    if (!visible || latest != snapshot || !saveTone.isEnabled()) return;
+                    Tone old = stored(i);
+                    AlertDialog.Builder confirm = new AlertDialog.Builder(this)
+                            .setTitle(FAVORITES[i] + "  ·  " + now.label())
+                            .setMessage("只保存当前显示的低音和高音。" +
+                                    (old == null ? "" : "原来的音色会被替换。"))
+                            .setPositiveButton("保存", (a, n) -> {
+                                if (!visible || latest != snapshot) return;
+                                getSharedPreferences("island", MODE_PRIVATE).edit().putInt(key(i), now.encode()).apply();
+                                message.setText("已在本机保存「" + FAVORITES[i] + "」。");
+                            }).setNegativeButton("取消", null);
+                    if (old != null) confirm.setNeutralButton("移除旧音色", (a, n) -> {
+                        if (!visible || latest != snapshot) return;
+                        getSharedPreferences("island", MODE_PRIVATE).edit().remove(key(i)).apply();
+                        message.setText("已移除「" + FAVORITES[i] + "」。");
+                    });
+                    dialog = confirm.show();
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void chooseTone() {
+        Reading snapshot = latest;
+        if (!visible || speaker == null || snapshot == null || !tones.isEnabled()) return;
+        ArrayList<Tone> choices = new ArrayList<>();
+        ArrayList<String> names = new ArrayList<>();
+        for (int i = 0; i < FAVORITES.length; i++) {
+            Tone saved = stored(i);
+            if (saved != null) { names.add(FAVORITES[i]); choices.add(saved); }
+        }
+        names.add("均衡"); choices.add(new Tone(5, 5));
+        names.add("人声"); choices.add(new Tone(4, 6));
+        names.add("低音"); choices.add(new Tone(7, 5));
+        String[] labels = new String[names.size()];
+        for (int i = 0; i < labels.length; i++) {
+            Tone tone = choices.get(i);
+            labels[i] = names.get(i) + "   " + tone.label() + (tone.same(snapshot) ? "  ✓" : "");
+        }
+        dialog = new AlertDialog.Builder(this).setTitle("选择音色  ·  音量保持不变")
+                .setItems(labels, (d, i) -> {
+                    if (!visible || latest != snapshot || !tones.isEnabled()) return;
+                    busy("正在核对音色", "读取旋钮档位后，核对音箱返回的低音和高音。");
+                    IslandLog.record(this, IslandModels.ACTON, IslandLog.Event.ACTON_WRITE);
+                    link.applyTone(choices.get(i));
+                }).setNegativeButton("取消", null).show();
     }
 
     private void send(Knob k, int value) {
@@ -425,6 +493,15 @@ public final class ActonActivity extends Activity implements ActonLink.Listener 
         for (Knob k : Knob.values()) addKnob(controls, k);
         append(body, controls, 10);
 
+        LinearLayout presets = stack(LinearLayout.HORIZONTAL);
+        tones = button("切换音色", false, view -> chooseTone());
+        saveTone = button("保存音色", false, view -> save());
+        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, -2, 1);
+        right.setMarginStart(dp(10));
+        presets.addView(tones, new LinearLayout.LayoutParams(0, -2, 1));
+        presets.addView(saveTone, right);
+        append(body, presets, 12);
+
         LinearLayout actions = stack(LinearLayout.HORIZONTAL);
         sync = button("选择音箱", true, view -> {
             if (latest != null) {
@@ -446,10 +523,16 @@ public final class ActonActivity extends Activity implements ActonLink.Listener 
         other.setMarginStart(dp(10));
         actions.addView(sync, new LinearLayout.LayoutParams(0, -2, 1));
         actions.addView(find, other);
-        append(body, actions, 18);
+        append(body, actions, 10);
+
+        append(body, button("手机媒体控制", false, v -> {
+            String address = speaker == null ? requested : speaker.getAddress();
+            if (BluetoothAdapter.checkBluetoothAddress(address)) MediaActivity.open(this, IslandModels.ACTON, address);
+            else MediaOutput.choose(this);
+        }), 10);
 
         append(body, label("使用提示", 15, ink, true), 24);
-        append(body, label("转动实体旋钮后，点「刷新读数」同步。控制连接与音乐播放相互独立，离开此页会释放控制连接。", 14, secondary, false), 8);
+        append(body, label("转动旋钮后，先点「刷新读数」再保存。每台音箱可保存三组音色，切换时不会写入音量。离开此页会释放控制连接。", 14, secondary, false), 8);
         append(body, label("位置补偿与固件更新请使用 Marshall Bluetooth。", 14, secondary, false), 8);
         setContentView(scroller);
         getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : light, light);

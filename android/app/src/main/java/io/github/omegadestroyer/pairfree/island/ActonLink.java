@@ -39,6 +39,7 @@ final class ActonLink extends BluetoothGattCallback implements AutoCloseable {
     private Step step = Step.CLOSED;
     private Reading latest;
     private Knob pending;
+    private Tone preset;
     private int requested;
     private int currentVolume;
     private boolean changedOnSpeaker;
@@ -65,6 +66,12 @@ final class ActonLink extends BluetoothGattCallback implements AutoCloseable {
         pending = knob;
         if (knob == Knob.LEVEL) read(level, Step.CHECK_LEVEL);
         else read(tone, Step.CHECK_TONE);
+    }
+
+    void applyTone(Tone desired) {
+        if (step != Step.READY || desired == null) return;
+        preset = desired;
+        read(tone, Step.CHECK_TONE);
     }
 
     private void expect(Step next) {
@@ -160,11 +167,13 @@ final class ActonLink extends BluetoothGattCallback implements AutoCloseable {
                 read(tone, Step.TONE_READ);
             } else if (step == Step.TONE_READ && c == tone) {
                 latest = new Reading(currentVolume, bytes);
-                boolean mismatch = pending != null && latest.at(pending) != requested;
-                String message = changedOnSpeaker ? "音量刚刚有变化，已刷新读数，请重新调节。"
+                boolean mismatch = preset != null ? !preset.same(latest) : pending != null && latest.at(pending) != requested;
+                String message = changedOnSpeaker ? "旋钮刚刚有变化，已刷新读数，请重新调节。"
                         : mismatch ? "音箱返回的值与设置不同，已显示实际读数。"
+                        : preset != null ? "已核对音色，" + preset.label() + "。"
                         : pending != null ? "已确认" + pending.label + "设置。" : "已同步音箱读数。";
                 pending = null;
+                preset = null;
                 changedOnSpeaker = false;
                 expect(Step.READY);
                 listener.ready(latest, message);
@@ -177,8 +186,26 @@ final class ActonLink extends BluetoothGattCallback implements AutoCloseable {
                     write(level, new byte[] { Knob.LEVEL.checked(requested) }, Step.WRITE_LEVEL);
                 }
             } else if (step == Step.CHECK_TONE && c == tone) {
-                // Start with a fresh reading so the other knob is always preserved.
-                write(tone, setTone(bytes, pending, requested), Step.WRITE_TONE);
+                validateTone(bytes);
+                if (preset != null) {
+                    if (latest.bass != bytes[0] || latest.treble != bytes[4]) {
+                        changedOnSpeaker = true;
+                        read(level, Step.LEVEL_READ);
+                    } else if (preset.same(latest)) {
+                        read(level, Step.LEVEL_READ);
+                    } else {
+                        write(tone, preset.applyTo(bytes), Step.WRITE_TONE);
+                    }
+                } else {
+                    int index = pending == Knob.BASS ? 0 : 4;
+                    if (bytes[index] != latest.at(pending)) {
+                        changedOnSpeaker = true;
+                        read(level, Step.LEVEL_READ);
+                    } else {
+                        // Preserve any recent movement of the other physical knob.
+                        write(tone, setTone(bytes, pending, requested), Step.WRITE_TONE);
+                    }
+                }
             }
         } catch (IllegalArgumentException e) {
             fail("返回的档位或音色格式与已知固件不一致，已停止控制。");
@@ -206,6 +233,7 @@ final class ActonLink extends BluetoothGattCallback implements AutoCloseable {
         limit = level = tone = null;
         latest = null;
         pending = null;
+        preset = null;
         changedOnSpeaker = false;
         if (old != null) {
             try { old.disconnect(); } catch (SecurityException | IllegalStateException ignored) { /* permission revoked or adapter off */ }
