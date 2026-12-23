@@ -1,5 +1,7 @@
 # 声屿 · SoundHub
 
+**[直接下载声屿 1.2 APK](https://github.com/brandonRong/SoundHub/releases/download/v1.2/SoundHub-1.2-public.apk)**　·　[版本说明与校验值](https://github.com/brandonRong/SoundHub/releases/tag/v1.2)　·　[下载离线图文指南](https://github.com/brandonRong/SoundHub/releases/download/v1.2/SoundHub-1.2-guide.html)
+
 声屿 1.2 是基于 [PairFree v0.31.0](https://github.com/Omega-Destroyer/PairFree/tree/v0.31.0) 的中文 Android 蓝牙控制台。首页放着六副耳机和两台音箱，点设备进入控制，点图片换图，长按卡片查看型号说明或原厂应用入口。Android 12 起可用，界面针对一加 13 的屏幕尺寸做了适配。
 
 [使用与构建](SOUNDHUB.md) · [反馈问题](https://github.com/brandonRong/SoundHub/issues/new) · [上游变更](https://github.com/Omega-Destroyer/PairFree/compare/v0.31.0...main) · [许可](LICENSE)
