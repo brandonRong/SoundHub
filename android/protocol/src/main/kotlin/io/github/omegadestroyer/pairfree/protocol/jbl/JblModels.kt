@@ -70,6 +70,11 @@ public data class JblModel(
      */
     val ui4Gestures: String? = null,
     /**
+     * Find the earbuds by their LE advert before trying the classic address (devices.json scan_first). The Peak 4's
+     * classic address can take nine seconds to refuse the LE link while its advert answers at once.
+     */
+    val scanFirst: Boolean = false,
+    /**
      * Airoha models whose control class in JBL's app is an LE Audio one (`u3.lea`, the product list's `@lea`; devices.json le_audio): the app
      * opens Airoha's LE service at the address the LE Audio profile lists for them, and the serial link only when the pairing is not LE Audio
      * (`gi.a.w`; docs/jbl/PROTOCOL.md section 10).
@@ -104,6 +109,13 @@ public data class JblModel(
     public val p5GestureList: List<JblP5Gesture> get() = p5Gestures?.let { JBL_P5_GESTURES[it] }.orEmpty()
 
     /**
+     * The generation of PersoniFi's hearing test JBL's app runs for the model (`personifiConfig.personifiVersion` of the product list, 2 when it has none;
+     * `AppUtils.isSupportPersonifi3`): 3 sends the side and frequency of each tone, 2 the number of its test file (docs/jbl/PROTOCOL.md section 4.14).
+     * Held as the `personifi_2` entry of the model's settings: one more constructor argument in the generated table overflows the JVM's limit on a class initializer.
+     */
+    public val personifiVersion: Int get() = if ("personifi_1" in extras) 1 else if ("personifi_2" in extras) 2 else 3
+
+    /**
      * How the model's settings go: one command each ([DIRECT]), Harman's feature records, command 06
      * ([FEATURE]), JBL's protocol 4 ([P4]), or Airoha's RACE commands ([AIROHA], docs/jbl/PROTOCOL.md section 10).
      */
@@ -132,6 +144,13 @@ public data class JblModel(
 /** Every JBL model PairFree knows, and how a paired device is recognised as one. */
 public object JblModels {
     public val ALL: List<JblModel> get() = JBL_MODELS
+
+    /**
+     * The model entries that carry [model]'s name. JBL sells some models under one name with different product ids (the Tune 520BT is 20B3 and 20F7, the Tune 530BT
+     * 2162 and 2189, the Endurance Peak 3 two pairs), and the Bluetooth name cannot tell them apart before the earbuds answer, so a search for the earbuds' LE advert
+     * has to take the product id of every entry (issues #325 and #395: a scan counted adverts of the first entry only).
+     */
+    public fun sameName(model: JblModel): List<JblModel> = JBL_MODELS.filter { normal(it.name) == normal(model.name) }.ifEmpty { listOf(model) }
 
     /** The model with product id [pid], or null for one PairFree does not know. */
     public fun of(pid: Int?): JblModel? = JBL_MODELS.firstOrNull { pid != null && pid in it.pids }

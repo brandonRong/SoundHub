@@ -36,6 +36,19 @@ public class JblSession(initial: JblModel) {
     public var firmware: String? = null
         private set
 
+    /** JBL's PairingStatus (feature 46): 1 when the earbuds take commands; null until they say. */
+    public var pairingStatus: Int? = null
+        private set
+
+    /** The protocol 4 features PairFree asked for, for the device report: what a silent channel was asked. */
+    public val askedFeatures: List<String> get() = asked.map { "p4." + it.toString(16).padStart(4, '0') }
+    private val asked = linkedSetOf<Int>()
+
+    // Protocol 4 security mode 2: the earbuds answer nothing until PairingStatus is 1. The first start asks only
+    // for it; the second (3 s later, see JblTalk.pacing) reads the rest anyway as a fallback.
+    private var p4Opened = false
+    private var p4StartCalls = 0
+
     /** The Airoha chip's name an Airoha model reports, for the device report. */
     public var chipName: String? = null
         private set
@@ -131,11 +144,19 @@ public class JblSession(initial: JblModel) {
             return@buildList
         }
         if (model.family == JblModel.Family.P4) {
+            p4StartCalls++
             // JBL's app tells the earbuds the host is a phone (host type 1) before it reads them.
+            if (model.security == 2 && !p4Opened && p4StartCalls == 1) {
+                add(JblP4Packet.set(JblP4.FEATURE_HOST_TYPE to byteArrayOf(1)))
+                asked += JblP4.FEATURE_PAIRING_STATUS
+                add(JblP4Packet.get(listOf(JblP4.FEATURE_PAIRING_STATUS)))
+                return@buildList
+            }
+            // The PairingStatus reply already opened the reads; the fallback start has nothing left to send.
+            if (model.security == 2 && p4Opened && p4StartCalls > 1) return@buildList
             add(JblP4Packet.set(JblP4.FEATURE_HOST_TYPE to byteArrayOf(1)))
-            add(JblP4Packet.get(p4Features()))
-            addAll(extras.kit.p4Start())
-            addAll(eqReads())
+            p4Opened = true
+            addAll(p4OpeningReads())
             return@buildList
         }
         when (model.family) {
@@ -187,20 +208,42 @@ public class JblSession(initial: JblModel) {
     /** True on the open-fit models, whose 250 Hz tone the library does not get. */
     public val personifiOpenFit: Boolean get() = JblHarmanKit.PERSONIFI_OPEN in model.extras
 
+    /** False on PersoniFi 2.0's models, whose wizard (`uj.k`) tests the nine frequencies only, with no extra tone between them. */
+    public val personifiExtraTones: Boolean get() = extras.kit.personifi?.fileTests != true
+
     /** The frequency of the tone the earbuds have ready, once they said (the wizard waits for the one it asked for); null until then. */
     public val personifiReadyHz: Int? get() = extras.kit.personifi?.confirmedHz
 
     /** The hearing test's status as the earbuds last reported it: 1 on, 3 and 4 failed (a call, or the earbuds lost focus). */
     public val personifiStatus: Int? get() = extras.kit.personifi?.testStatus
 
-    /** The test starts: the setup flow flag (the frames go out with [takeEqWrite]). */
-    public fun personifiBegin() { eqOut = extras.kit.personifi?.begin().orEmpty() }
+    /** True on the Club One, whose test is PersoniFi 1's ([JblPersonifi1]): the earbuds' own output level is set for each tone. */
+    public val personifiVersion1: Boolean get() = model.personifiVersion == 1
+
+    /** The test starts: the setup flow flag, or on PersoniFi 1 both test modes on, `AA 47` (the frames go out with [takeEqWrite]). */
+    public fun personifiBegin() { eqOut = if (personifiVersion1) listOf(testModes(MODE_ON, MODE_ON)) else extras.kit.personifi?.begin().orEmpty() }
+
+    /** PersoniFi 1: the earbuds' output level for the tone in one ear, `AA 4A` with a request kind and a float for each ear (`PersoniFiVolumeRequest`). */
+    public fun personifiVolume(left: Boolean, volume: Float) {
+        val out = ByteArray(10)
+        fun put(at: Int, kind: Int, value: Float) {
+            out[at] = kind.toByte()
+            val bits = value.toRawBits()
+            for (i in 0 until 4) out[at + 1 + i] = (bits ushr (8 * i)).toByte()
+        }
+        put(0, if (left) VOLUME_VALID else VOLUME_IGNORE, if (left) volume else 0f)
+        put(5, if (left) VOLUME_IGNORE else VOLUME_VALID, if (left) 0f else volume)
+        eqOut = listOf(JblPacket(PF1_VOLUME, out, wide = false))
+    }
+
+    /** `AA 47` with the PersoniFi mode and the hearing test mode (0 off, 1 on, 2 left as it is). */
+    private fun testModes(personifi: Int, hearing: Int): JblPacket = JblPacket(PF1_MODES, byteArrayOf(personifi.toByte(), hearing.toByte(), 0), wide = false)
 
     /** A tone starts in one earbud. */
     public fun personifiTone(left: Boolean, hz: Int) { eqOut = extras.kit.personifi?.tone(left, hz).orEmpty() }
 
     /** The test is over or left: the hearing test mode and the flag off. */
-    public fun personifiEnd() { eqOut = extras.kit.personifi?.end().orEmpty() }
+    public fun personifiEnd() { eqOut = if (personifiVersion1) listOf(testModes(MODE_OFF, MODE_OFF)) else extras.kit.personifi?.end().orEmpty() }
 
     /**
      * Puts [curve] on the earbuds as the app does after the test (`hh.c.Y0` with no keeping: category 201, A2 or protocol 4's EQ info), and turns PersoniFi on, as the
@@ -209,7 +252,12 @@ public class JblSession(initial: JblModel) {
     public fun personifiApply(curve: JblPersonifi.Curve): Boolean {
         if (!personifiTest) return false
         val spec = model.eq ?: return false
-        val eqCurve = curve.eq()
+        var eqCurve = curve.eq()
+        // PersoniFi 2.0's wizard sends the calibration the app works out from the design EQ it holds, or -1 when it holds none (`ak.k.b`); 3.0's sends none.
+        // PersoniFi 1 (the Club One, a BES model) does the same (`gn/i0.u`, `AppUtils.getCalib`).
+        if (spec.calibrate && (personifiVersion1 || (model.personifiVersion == 2 && spec.path != JblEqSpec.Path.CLUB))) {
+            eqCurve = eqCurve.copy(calibration = designEq?.let { JblCalibration.of(it, eqCurve.bands) } ?: NO_DESIGN_EQ)
+        }
         if (spec.path == JblEqSpec.Path.AIROHA) {
             // MmiStage_SetPersoniFiEQ: the band count, the left gain in hundredths of a dB (four bytes), each band's type, frequency, gain and Q in hundredths, and with 24 bands the right gain.
             eqOut = listOf(RacePacket(JblRace.PERSONIFI_EQ_SET, JblPersonifiMode.raceEq(eqCurve))) + extras.kit.personifi?.change(SettingChange.Toggle(JblPersonifiMode.KEY, true)).orEmpty()
@@ -219,7 +267,9 @@ public class JblSession(initial: JblModel) {
             // ClubOneControl.setEQSettings2: the user's slot is picked (40), then the curve goes as the older 41 transfer in PersoniFi's category.
             val raw = JblEq.write41(eqCurve, graphic = false, personify = true)
             rawOut = raw.toSet()
-            eqOut = listOf(JblEq.preset40(JblEq41.USER_INDEX)) + raw + extras.kit.personifi?.change(SettingChange.Toggle(JblPersonifiMode.KEY, true)).orEmpty()
+            // PersoniFi 1 turns PersoniFi on with the same `AA 47` the test modes use; the hearing test mode is left as it is.
+            val on = if (personifiVersion1) listOf(testModes(MODE_ON, MODE_KEEP)) else extras.kit.personifi?.change(SettingChange.Toggle(JblPersonifiMode.KEY, true)).orEmpty()
+            eqOut = listOf(JblEq.preset40(JblEq41.USER_INDEX)) + raw + on
             return true
         }
         val write: JblFrame = if (spec.path == JblEqSpec.Path.P4) JblEq.p4Write(eqCurve, keep = false) else JblEq.write(eqCurve, spec.path == JblEqSpec.Path.A2_Q10)
@@ -239,9 +289,13 @@ public class JblSession(initial: JblModel) {
         }
         val curve = JblEqCurve(preset?.category ?: JblEqWire.CUSTOM, calibration, JblEq.SAMPLE_RATE, preset?.leftGain ?: 0f, preset?.rightGain ?: 0f, bands)
         if (spec.path == JblEqSpec.Path.AIROHA) {
-            // A curve of the user's own goes as Harman's custom EQ (103), as JBL's app writes it to Airoha's SDK.
+            // The models whose control class in JBL's app writes through Airoha's EQSettings2 entry (gi.c.G1: LiveBuds3Control)
+            // keep EQSettings2.CUSTOMIZED_EQ (230) for a curve of the user's own and send no payload id (-1, the SDK's copy
+            // leaves AirohaEQPayload.index at its default). The older entry writes Harman's custom EQ, 103, with payload id 0.
+            val custom = if (spec.eqSettings2) JblEqWire.CUSTOM else JblAirohaEq.CUSTOM
             val write = JblAirohaEq.of(
-                chip ?: return null, model.form != Form.HEADPHONES, null, preset?.category ?: JblAirohaEq.CUSTOM, bands, curve.leftGain,
+                chip ?: return null, model.form != Form.HEADPHONES, null, preset?.category ?: custom, bands, curve.leftGain,
+                uiFields = if (spec.eqSettings2) JblAirohaEq.UiFields(payloadId = -1) else JblAirohaEq.UiFields(),
             ) ?: return null
             airohaEq = write
             eq = curve
@@ -356,7 +410,9 @@ public class JblSession(initial: JblModel) {
             return@buildList
         }
         if (model.family == JblModel.Family.P4) {
-            add(JblP4Packet.get(p4Batteries()))
+            val features = p4Batteries()
+            asked += features
+            add(JblP4Packet.get(features))
             return@buildList
         }
         add(batteryRead())
@@ -441,6 +497,14 @@ public class JblSession(initial: JblModel) {
             when (id) {
                 JblP4.FEATURE_PRODUCT_ID -> if (v.size >= 2) productIdIs(JblP4Packet.u16(v, 0))
                 JblP4.FEATURE_FIRMWARE -> versionIs(v.map { it.toInt() and 0xFF })
+                JblP4.FEATURE_PAIRING_STATUS -> {
+                    pairingStatus = v.u8(0)
+                    if (model.security == 2) state = state.copy(pairing = pairingStatus)
+                    if (pairingStatus == 1 && model.security == 2 && !p4Opened) {
+                        p4Opened = true
+                        outbox += p4OpeningReads()
+                    }
+                }
                 JblP4.FEATURE_BATTERY_LEFT -> p4Battery(Command.BATTERY_LEFT, v)
                 JblP4.FEATURE_BATTERY_RIGHT -> if (model.form != Form.HEADPHONES) p4Battery(Command.BATTERY_RIGHT, v)
                 JblP4.FEATURE_BATTERY_CASE -> if (model.form != Form.HEADPHONES) p4Battery(Command.BATTERY_CASE, v)
@@ -629,7 +693,14 @@ public class JblSession(initial: JblModel) {
         model = known
         if (more) extras = JblExtras(known, { clock() }, { RaceEnv(chip, agentRight) })
         if (reread) {
-            outbox += start()
+            // The product id names a model of another family: read it afresh, without the mode 2 pairing gate
+            // (its PairingStatus has already been answered, or the first start would wait again for nothing).
+            outbox += if (known.family == JblModel.Family.P4) {
+                p4Opened = true
+                listOf(JblP4Packet.set(JblP4.FEATURE_HOST_TYPE to byteArrayOf(1))) + p4OpeningReads()
+            } else {
+                start()
+            }
         } else if (more) {
             outbox += extras.reads()
             outbox += extras.raceReads()
@@ -637,7 +708,9 @@ public class JblSession(initial: JblModel) {
                 if (known.autoOff != null) outbox += raceAutoOffRead()
                 if (known.autoPlayPause) outbox += raceAutoPlayRead()
             }
-            extras.p4Features().takeIf { it.isNotEmpty() }?.let { outbox += JblP4Packet.get(it) }
+            val groups = p4FeatureGroups().drop(1).filter { it.isNotEmpty() }
+            asked += groups.flatten()
+            for (group in groups) for (chunk in group.chunked(P4_FEATURES_PER_READ)) outbox += JblP4Packet.get(chunk)
         }
     }
 
@@ -954,7 +1027,9 @@ public class JblSession(initial: JblModel) {
         val spec = model.eq ?: return
         if (eq != null) return
         val category = if (h.category in 1..AIROHA_PRESETS) h.category - 1 else h.category
-        eq = if (category in AIROHA_CUSTOM_FIRST..AIROHA_CUSTOM_LAST) {
+        // 101 to 104 are the older entry's custom slots; 230 is EQSettings2.CUSTOMIZED_EQ, which the EQSettings2 write (and
+        // JBL's app on those models) leaves in the extra data.
+        eq = if (category in AIROHA_CUSTOM_FIRST..AIROHA_CUSTOM_LAST || category == JblEqWire.CUSTOM) {
             if (!h.custom || h.bands.isEmpty()) return
             JblEqCurve(JblEqWire.CUSTOM, 0f, JblEq.SAMPLE_RATE, h.masterDb, h.masterDb, h.bands)
         } else {
@@ -1037,16 +1112,34 @@ public class JblSession(initial: JblModel) {
         JblModel.Family.AIROHA -> if (feature == JblFeature.AUTO_OFF) raceAutoOffRead() else raceAutoPlayRead()
     }
 
-    /** Protocol 4: the product id, firmware, batteries, its noise features and the settings PairFree offers. */
-    private fun p4Features(): List<Int> = buildList {
-        add(JblP4.FEATURE_PRODUCT_ID)
-        add(JblP4.FEATURE_FIRMWARE)
-        addAll(p4Batteries())
-        if (model.noise == JblModel.Noise.ASC || model.noise == JblModel.Noise.MODE4) addAll(p4NoiseFeatures())
-        if (model.autoOff != null) add(JblP4.FEATURE_AUTO_OFF)
-        if (model.autoPlayPause) add(JblP4.FEATURE_AUTO_PLAY_PAUSE)
-        addAll(extras.p4Features())
-        addAll(model.p5GestureList.map { it.feature })
+    /** The protocol 4 reads on opening: the known features first, then the newer pages in their own reads, then the EQ. */
+    private fun p4OpeningReads(): List<JblFrame> = buildList {
+        val groups = p4FeatureGroups().filter { it.isNotEmpty() }
+        asked += groups.flatten()
+        // A group the earbuds refuse costs only its own group, not the product id, battery or noise.
+        for (group in groups) for (chunk in group.chunked(P4_FEATURES_PER_READ)) add(JblP4Packet.get(chunk))
+        addAll(extras.kit.p4Start())
+        addAll(eqReads())
+    }
+
+    /**
+     * Protocol 4 features by page: the core, the dashboard's own settings, PersoniFi, the UI4 gestures and the
+     * LE Audio switch. The newer pages go last so a refused one does not take the settings before it.
+     */
+    private fun p4FeatureGroups(): List<List<Int>> = buildList {
+        val noise = if (model.noise == JblModel.Noise.ASC || model.noise == JblModel.Noise.MODE4) p4NoiseFeatures() else emptyList()
+        add(buildList {
+            add(JblP4.FEATURE_PRODUCT_ID)
+            add(JblP4.FEATURE_FIRMWARE)
+            addAll(p4Batteries())
+            addAll(noise.filter { it != JblP4.FEATURE_AMBIENT_SOUND_CONTROL })
+            if (model.autoOff != null) add(JblP4.FEATURE_AUTO_OFF)
+            if (model.autoPlayPause) add(JblP4.FEATURE_AUTO_PLAY_PAUSE)
+        })
+        add(extras.p4BaseFeatures())
+        add(extras.p4PersonifiFeatures())
+        add(extras.p4GestureFeatures() + model.p5GestureList.map { it.feature })
+        add(extras.p4LeAudioFeatures() + noise.filter { it == JblP4.FEATURE_AMBIENT_SOUND_CONTROL })
     }
 
     private fun p4Batteries(): List<Int> =
@@ -1559,6 +1652,15 @@ public class JblSession(initial: JblModel) {
         /** The calibration JBL's app sends when it holds no design EQ (AppUtils.getCalib). */
         const val NO_DESIGN_EQ = -1f
 
+        // PersoniFi 1 (the Club One): `AA 47` test modes, `AA 4A` the earbuds' output level, and the request kinds of its two ears.
+        const val PF1_MODES = 0x47
+        const val PF1_VOLUME = 0x4A
+        const val MODE_OFF = 0
+        const val MODE_ON = 1
+        const val MODE_KEEP = 2
+        const val VOLUME_IGNORE = 0
+        const val VOLUME_VALID = 1
+
         /** The MTU PairFree asks for on Harman's service, until the link reports the one agreed. */
         const val DEFAULT_MTU = 512
         const val HALF = 0.5f
@@ -1678,10 +1780,13 @@ public class JblSession(initial: JblModel) {
         val P4_FEATURES = mapOf(Mode.ANC to JblP4.FEATURE_ANC, Mode.AMBIENT_AWARE to JblP4.FEATURE_AMBIENT_AWARE, Mode.TALK_THRU to JblP4.FEATURE_TALK_THRU)
         val P4_MODES = P4_FEATURES.entries.associate { it.value to it.key }
         val REPORTED_P4 = setOf(
-            JblP4.FEATURE_PRODUCT_ID, JblP4.FEATURE_FIRMWARE, JblP4.FEATURE_BATTERY_LEFT, JblP4.FEATURE_BATTERY_RIGHT,
-            JblP4.FEATURE_BATTERY_CASE, JblP4.FEATURE_AMBIENT_SOUND_CONTROL, JblP4.FEATURE_AUTO_OFF, JblP4.FEATURE_AUTO_PLAY_PAUSE,
-            JblP4.FEATURE_EQ_INFO,
+            JblP4.FEATURE_PRODUCT_ID, JblP4.FEATURE_FIRMWARE, JblP4.FEATURE_PAIRING_STATUS, JblP4.FEATURE_BATTERY_LEFT,
+            JblP4.FEATURE_BATTERY_RIGHT, JblP4.FEATURE_BATTERY_CASE, JblP4.FEATURE_AMBIENT_SOUND_CONTROL, JblP4.FEATURE_AUTO_OFF,
+            JblP4.FEATURE_AUTO_PLAY_PAUSE, JblP4.FEATURE_EQ_INFO,
         ) + P4_MODES.keys + JblExtras.P4_IDS
+
+        /** The most features one protocol 4 read asks for; pages are read separately so a refused feature costs only its page. */
+        const val P4_FEATURES_PER_READ = 10
 
         fun level(v: Int): Int? = v.takeIf { it <= 100 }
 

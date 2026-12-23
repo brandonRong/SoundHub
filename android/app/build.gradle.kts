@@ -125,9 +125,9 @@ android {
         // Going lower would also need the old BLUETOOTH permission.
         minSdk = 31
         targetSdk = 37
-        // x.y.z, and the code is x * 1,000,000 + y * 1,000 + z (tools/test_version.py checks it).
-        versionCode = 1
-        versionName = "1.0"
+        // SoundHub uses its own monotonically increasing code for in-place upgrades.
+        versionCode = 2
+        versionName = "1.1"
         buildConfigField("String[]", "LANGUAGES", builtInLanguages.joinToString(prefix = "{", postfix = "}") { "\"$it\"" })
     }
 

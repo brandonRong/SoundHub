@@ -93,13 +93,19 @@ after the product id comes a two-byte word whose bits say which fields follow (b
 and 13 the phones' name CRCs, 12 the address CRC, 11 the address and more), then those fields in
 that order (`qi.b`, BroadcastParse). PairFree reads both layouts.
 
-PairFree first connects over LE to the classic address itself, since JblTray found the Tune
-Flex 2 answers there, and needs no scan for that. Only if that fails within 10 s does it scan,
-for at most 10 s, and take the advert with the model's product id that comes from the classic
-address, carries the CRC of the classic address in bytes 7–8, or carries this phone's name
-CRC; with only name CRCs it takes a device only when exactly one matched. Scanning needs
-Android's BLUETOOTH_SCAN permission: PairFree declares it never used for location, asks for it
-only when the user opens a JBL model, and keeps nothing it saw.
+PairFree scans first, as JBL's app does (`qi.n`, then `LiveManager.onFound`): the app finds the
+LE side by its advert and connects to the address the advert came from, never to the classic
+address. PairFree's scan (`JblFinder`, `JblScan`) ends at once at the first advert whose
+product id is the model's (any entry of its name) and that comes from the classic address
+itself, carries the CRC of the classic address in bytes 7–8, or carries this phone's name CRC;
+JBL's app takes a phone-name CRC match the moment it arrives (`qi.n.I`) and stops the scan.
+Before it scanned first, PairFree spent 10 s trying the classic address, which answers only
+where the earbuds' LE side shares it (the Tune Flex 2, JblTray), and then the whole 10 s of the
+scan when only the phone's name CRC matched: 20 to 30 s for a first connection (issues #327,
+#368). The classic address is now the fallback where scanning is refused or finds no advert,
+and the LE address a scan found is kept in the app's settings (10 minutes when it is random, 30 days when it is public) and tried first the next time, in a race with a new scan, which wins if it finds the earbuds before the remembered address answers; the remembered address has no time limit of its own beyond the link's connect. The address never goes in a connection report. The Peak 4 (`scan_first` in `devices.json`) is a case where the classic address can take nine seconds to refuse the link. Scanning
+needs Android's BLUETOOTH_SCAN permission: PairFree declares it never used for location, asks
+for it only when the user opens a JBL model, and keeps nothing it saw.
 
 ## 4. Commands
 
@@ -499,10 +505,52 @@ own screen; PairFree turns it on after the curve and offers it as a row.
 **The tone.** The resource pack's files decoded (a plain read of the mp3s outside the repo): 14 s long, one earbud only, the last second silent from 13 s; a pulse of about 185 ms every 400 ms with ramps of about 10 ms; the pitch
 swings about 11 % either way about ten times a second; 3 dB quieter for each second (the 1-second RMS values fall 3.00 dB each); and each frequency starts at its own level, the peak of its first pulse in dB below full
 scale: 250 Hz -0.5, 500 -14, 750 -17, 1000 -20, 1500 -19, 2000 -18.5, 3000 -17, 4000 -15.5, 6000 -20, 8000 -11.5, 10000 -7.5, 12000 -2.5. PairFree makes its own tone to that description (`JblWarble`) and ships none of the files.
-Phone volume is set to the top for the test, as PairFree's other hearing tests do (`TonePlayer.begin`); how the app handles volume belongs to the wizard's other pages, listed as open below.
+The phone's volume is not touched (see the volume paragraph below).
 
-**What PairFree builds** (all 30 models with the card): `JblPersonifiRun` (the order of the tones, the extra ones, the scale), `JblWarble`, the screen
-(`JblPersonifiScreen`: hold while the tone is heard, let go when it is gone; the seconds held give the level, `caldB`; a tone that plays out counts as heard to the end; a button back one tone), the write and the switch. Never tried on JBL earbuds.
+**PersoniFi 2.0 and 3.0** (2026-12-15, issues #401 and #402, a Live 775NC; read in JBL Headphones 5.37.10, checked against a trace of 5.38.2). JBL's app has two hearing test wizards and the product list picks one:
+`AppUtils.isSupportPersonifi3` is true only where the product's `personifiConfig.personifiVersion` is 3, and the default is 2 (`cn.u`). The Live Flex, Live 670NC, 675NC, 770NC and 775NC have no version in their `personifiConfig`
+and the Club One, Tour One M2 and Tour Pro 2 have no `personifiConfig` at all, so they run the 2.0 wizard (`uj.k`, the pages in `vj`); every other model with the card is version 3 (`sk.q`, this section above). The 2.0 wizard
+tests the nine frequencies only (250 Hz, 500 Hz, 1, 2, 4, 6, 8, 10 and 12 kHz, left ear then right, no extra 750 Hz, 1.5 kHz and 3 kHz tones) and tells the earbuds the tone with a test file number, `A1` id 4 with 1 to 9 in that
+order (`uj.k.a2`; the right ear's tones use the same numbers again, `Q1`), never the side and the frequency (ids 5 and 6) and never the setup flow: the pages before the tones write the hearing test mode on (`aaa103000201`, id 2 = 1; `vj.n.I1`,
+`vj.s.q1`), the wizard waits for an answer carrying a file number from 1 to 9 (`uj.k` `handleMessage` polls every 500 ms; the answer's number is only checked to be in range), and leaving or finishing writes the test mode 0
+(`aaa103000200`). Its curve is not the 3.0 library's (`JblPersonifi2`, ported from `gj.b`, `gj.a`, `fj.b`, `mj.a` and `uj.k.k2`): a level is 43 - 3n dB for n seconds held (14 at most), each ear's level is kept at 0 or more, `minLoss` is the smallest of (level - reference)
+over both ears (references 250 Hz 20, 500 10, 1 kHz 10, 2 kHz 15, 4 kHz 10, 6 kHz 20, 8 kHz 20, 10 kHz 10, 12 kHz 5, never below 0), and each ear's band is a gain of 0.6 x (level - reference - minLoss) kept between 0 and 9 dB (6 kHz and 8 kHz do not take `minLoss` off),
+type 0 at 250 Hz, 2 at 12 kHz, 1 between, Q 1, 2, 2, 2, 3, 4, 5, 6, 1 by frequency; an ear with no gain anywhere gets a 2 dB high shelf at 8 kHz (Q 1) in place of its 8 kHz band. The 18 bands (left ear's nine, then the right's) have both
+ears' 250 Hz gains set to 0 (bands 0 and 9) and go as category 201 with left and right gain 0 and the calibration of the design EQ the app holds (`ak.k.b`; -1 when it holds none) on the EQ paths that carry one; the app's wizard has no
+master gain and no library call. (An earlier note here and in the registry said 16 bands: it is 18, nine for each ear.) The Club One is not one of these eight: its card opens `gn.i0.J`, the PersoniFi 1 wizard of `jblcontroller.hcs.personiFi`
+(a noise measurement, a volume threshold page and its own test), so it is `personifi_1` in the data and runs that wizard (below). The Live 775NC's trace (issue #401, firmware 1.4.0) fits: PairFree 0.24.1 wrote the test and flow on, then the side and frequency, and the headset answered with the flow at 0
+(`aaa103020300`) and never a frequency; JBL's app wrote the test mode only and read the status (`aaa10101`, answered `aaa1050201010201`). PairFree now sends the 2.0 messages on those eight models (`JblPersonifiMode` with `fileTones`, devices.json
+setting `personifi_2`, `JblModel.personifiVersion`): the file number and a status read for each tone, and a tone counts as ready when an answer carries a file number from 1 to 9, or the status answer after the write says the test is still on (the
+trace shows the status answer; the file echo of 5.37.10 is not in it, and 5.38.2's own code was not available to read, only 5.37.10's). Pull request #403 did the second half for that one model with a per-product-id flag. The headset's file
+numbers were never seen answered, so this is not tried on a headset.
+
+**Volume** (2026-12-15, issue #402; read in 5.37.10). Neither the 2.0 wizard (`uj.k`, `vj`) nor the 3.0 one (`sk.q`) ever sets the phone's media volume: they ask for audio focus (`ak.i.f`), and when the media volume is 0 they show a dialog,
+"Before you continue, please turn up or reset the volume" (`com.jbl.personifi2.newui.base.a`, `pls_turn_up_volume`), whose reset sets the volume to step 1 (`ak.i.h`); the one function that sets it to a fraction of the maximum (`ak.i.g`, `K0`) has no
+caller in either wizard. The tone plays at the user's own volume, and the 3 dB a second fade drops out of hearing where that level puts it. PairFree used to put the phone's volume at the top for the test (`TonePlayer.begin`), which keeps the
+whole fade audible whatever the user hears: the cause of #402 (every tone held to its end, the same score), now removed: `JblPersonifiScreen` leaves the volume alone and asks for it to be turned up only when it is 0. The strings
+"Adjust the volume to a level that you can barely hear the tone" (`press_next_on_threshold`, `formal_listening_demo_text_2`) and "We will manage the volume during the test" (`manage_volume`) belong to the PersoniFi 1 wizard
+(`jblcontroller.hcs.personiFi`: `HearingTestInstructionsActivity`, `HearingTestActivity`, `fragment_hearing_test`), the one the Club One's card opens (`PersoniFiCard.onClick`, `gn.i0.J`); it sets the earbuds' own output level for each ear with `PersoniFiVolumeRequest`
+(`CmdGen.generatePersoniFiVolumeCmd`, `xs.j`: a request kind IGNORE, VALID or RESET and a float for each ear). PairFree's port of it is the next paragraph. A press of a second or less is not a measurement in the 2.0 wizard
+(`uj.k` `E0`, 1000 ms): it is not saved and the tone is played again; PairFree does the same.
+
+**PersoniFi 1, the Club One** (2026-12-16, read in JBL Headphones 5.37.10; `JblPersonifi1`, `JblPersonifi1Screen`; no Club One has answered it). `PersoniFiCard` opens `gn.i0.J` for the Club One only. Its hearing test
+(`jblcontroller.hcs.personiFi`, `HearingTestActivity`):
+
+- Both test modes on, `AA 47 03 01 01 00` (PersoniFi mode, hearing test mode, a zero; 0 off, 1 on, 2 left as it is); off again on leaving, `AA 47 03 00 00 00`.
+- The phone's media volume at 60 % of its top (`xs.o.n`), put back after by PairFree. The tone is a warble loop of 1.2 s (`warble_250` to `warble_12k`: the pulses, pitch swing and starting levels of the 14 s files, not fading), in one ear.
+- The earbuds' own output for the ear: `AA 4A 0A`, then for the left and for the right a request kind (0 ignore, 1 valid, 2 reset) and a float (little endian), for example `AA 4A 0A 01 00 00 00 3F 00 00 00 00 00`
+  (`CmdGen.generatePersoniFiVolumeCmd`). Each frequency starts at its own value (`mt.b`, the Club One's table: 250 Hz 0.01585, 500 0.06918, 1 kHz 0.1059, 2 kHz 0.04519, 4 kHz 0.03758, 6 kHz 0.06683, 8 kHz 0.02541, 10 kHz 0.01365, 12 kHz 0.00676).
+- The nine tones in the order 1 kHz, 500, 250, 2, 4, 6, 8, 10, 12 kHz, left ear then right. The level starts at 40 dB; softer takes 10 dB until the tone was first turned louder, then 5; louder adds 5; each step multiplies the output by
+  10^(step/20); no step below -20 dB or above output 1.0. Next records the level; back restores the tone before.
+- The bands (`nt.a`, `xu.p`): for each frequency the lower of the two ears' levels (at 0 or more); none from 250 and 500 Hz; gain 0.34 x level up to 30 dB, none above; the four largest (higher frequency first on a tie); the ones up to
+  4 kHz and the ones above are each scaled down when their gains add to more than 8 dB; each within the product's `eqGainRange` (-6 to 6); type 1, Q 1. The same curve for both ears.
+- The write is category 201 by the Club One's EQ transfer (`40` slot, then `41`), left and right gain 0, then PersoniFi on, `AA 47 03 01 02 00`. No band means an empty curve, as the app writes.
+
+Left out of the app's wizard. blocked: the room noise check before the test records from the microphone, an Android permission the owner has not allowed; checked: `NoiseMeasureActivity` and `EnableMicrophoneActivity`, and PairFree's manifest, which asks for no `RECORD_AUDIO`.
+**Tuning and user profile** (built 2026-12-16; `mu.c`, `mu.i`, `mu.g`, `nu.c`, `xu.t`, `dt.e`, `gn/i0.u`). The audio preference page's bands go before the test's: three Stage+ tunings (Martin Garrix, Vintage Culture, Tigerlily: fixed banks of 6, 6 and 5 bands) or the custom equalizer's six sliders (64, 200, 600, 1800, 5600 and 12000 Hz, Q 0.45 on the first and 0.5 on the rest). Instead of the test the app can take the age and gender: one peak band from tables for ages 20 to 80, its gain held to 8 dB. Every band written is held to the Club One's -6 to 6 dB (`getLimitedGain`), and the write carries the calibration worked out from the design EQ (-1 without one), as for every BES model. The page's sample songs are not copied: the user plays their own music. Source analysis only.
+
+**What PairFree builds** (all 30 models with the card; the Club One as above): `JblPersonifiRun` (the order of the tones, the extra ones, the scale), `JblWarble`, the screen
+(`JblPersonifiScreen`: hold while the tone is heard, let go when it is gone; the seconds held give the level, `caldB`; a tone that plays out counts as heard to the end; a press of a second or less is not counted; a button back one tone), the write and the switch. Never tried on JBL earbuds.
 
 The Club One (`ClubOneControl.setEQSettings2`) picks the user's slot with 40 and sends the curve as the older 41 transfer in category 3 (`EnumEqCategory.PERSONIFY_EQ`; `BesEQControl.setEQSetting`), built too.
 
@@ -537,7 +585,7 @@ is shown only when the earbuds report it). The choice is `EnumMultiAIStatus` thr
 - **The hot word** (`AppUtils.isSupportHotwordMode`, not Airoha; the Tour One, Reflect Flow Pro, Tour One M2, Live 670NC, 675NC, 770NC, Live Flex, Live Pro 2 and Tour Pro 2): Alexa turns it on, `AA 92 03 00 02 01` (`generateSetHotwordModeCmd`: 00, the assistant's number, the status), read with `AA 92 01 01`, answered `AA 92 03 <sub> <assistant> <status>`. The Alexa page has a switch for it (`gs.m.onCheckedChanged`), which PairFree shows while Alexa is the assistant.
 - **The Airoha models** (Live Free 2, Reflect Aero, Quantum TWS, Tune 670NC, 770NC, 775NC, 777NC; `AirohaDeviceStatusControl` flow 13, `AirohaMmiMgr.setVaIndex` and `getVaIndex`): one byte in NV key `F2EA`, 0 Alexa, 1 Google Assistant, 2 Xiaowei, FF the phone's own (`convertToAirohaAiIndex` and `convertToHarmanAiIndex`), written with `0A01` (to the other earbud first through the relay, as the PEQ's) and reloaded with `0A09`, the read `0A00` on both earbuds counting only when they agree. The touch sets go first, through the key maps as the gesture page writes them (the second long press 5 and 6 as 0). The AB1562's adapter has none (`AirohaAB1562DeviceStatusControl.setMultiAIStatus`: "not implement"), so the row is not shown on that chip. NV key writes are exactly JBL's (owner, 2026-11-04).
 
-Still open in the registry (`jbl-voice-assistant-other-pages`): the older BES models' own page (`VoiceAssistantFragment`, reached from `em.o`'s voice assistant set) and the protocol 4 models, whose `General4Control.setMultiAIStatus` writes the feature `MultiAI` but whose dashboards carry only a `Hotword` flag. Never tried on earbuds.
+The older BES models (Live 220BT, 300TWS, 400BT, 500BT, 650BTNC, Club 700BT, 950NC, Live Pro+ TWS, Tour Pro+ TWS and the UA Project Rock, 2026-12-20): `VoiceAssistantFragment` and the Rock's `HeadbandVoiceAssistantFragment` write the same `AA 34 01 <value>` (`setMultiAIStatus`; a pair of switches for Google Assistant and Alexa, neither meaning the phone's own), and read it the same way, so these models take the choice row from the `assistants` list. The old models rewrite no holds (only a path guarded by the dashboards' gesture sets does). The protocol 4 models have no page of their own: the `Hotword` card of their dashboards only opens Google's assistant app (`AppUiUtils.goGvaHotword`, `eq/m.p1`), and `setMultiAIStatus` is called there only to reset the choice (`bp/s4`); checked: `eq/m`, `gs/i`, `bp/s4`, `AppUiUtils` of JBL Headphones 5.37.10. Never tried on earbuds.
 
 ### 4.15 The LE Audio switch
 
@@ -605,6 +653,12 @@ A read's payload lists feature ids (two bytes each); a write's gives per feature
 value's length (two bytes each) and the value. An answer's or notification's first packet
 starts with a status code (two bytes, 0 when all is well) and then the same records as a write.
 JBL's app splits payloads over 497 bytes into several packets and joins answers by index.
+PairFree sends every protocol 4 packet in parts of the link's MTU less 15 bytes, each with the
+part count and its index, so a link that settles at the least MTU (23) still carries a read
+longer than one ATT write. It asks for the features page by page, at most ten per read: the core
+(product id, firmware, battery, noise, auto-off) first, then the dashboard's settings, PersoniFi,
+the UI4 gestures and finally LE Audio and ambient sound control. A feature the earbuds refuse
+then costs only its own page, not the product id, battery or noise.
 
 Features PairFree uses (`DeviceInfoFeature5`): `4` product id (two bytes), `12` firmware (its
 bytes, shown joined by dots), `13` and `14` the left and right earbud's battery, `7939` the
@@ -656,9 +710,14 @@ device.
 - **Mode 2** (Tune 530/535/730/735/520BT2, Tune 680/780/785NC, Sense Pro, Soundgear Clips, Junior
   Free, Endurance Pace, Run 3 and Peak 4): the app waits for the earbuds to report PairingStatus
   (feature `46`) = 1, which arrives on `...0001` as a normal frame, before it treats the link as
-  up. It never bonds itself, so this reflects the ordinary Bluetooth pairing. PairFree opens a device Android already bonded, which reports 1; the app's own use of the status is the
-  scan flow's: on 0 it sends a volume key press to start the bond and gives up after 30 s (`gn/f0` `T`), a step PairFree has no counterpart for because it never connects to a device that
-  is not paired; checked: `gn/f0.java` (the only place the status is acted on), `gn/l0.java` (where the feature is read) and `DeviceInfoFeature5.PairingStatus` (one byte, no other use).
+  up. It never bonds itself, so this reflects the ordinary Bluetooth pairing. PairFree asks for
+  PairingStatus first and sends the rest of the reads once it reports 1; if it never does, a
+  second start 3 s later reads anyway (JblSession.start, JblTalk.pacing). The app's own use of
+  the status is the scan flow's: on 0 it sends a volume key press to start the bond and gives up
+  after 30 s (`gn/f0` `T`), a step PairFree has no counterpart for because it never connects to
+  a device that is not paired; checked: `gn/f0.java` (the only place the status is acted on),
+  `gn/l0.java` (where the feature is read) and `DeviceInfoFeature5.PairingStatus` (one byte, no
+  other use).
 - **Mode 3** (Live Beam, Buds and Flex 4): the app subscribes `...0003`, writes the checksum of
   this phone's Bluetooth name (CRC-16/ARC, section 3) as feature `7` to `...0003`, waits up to 1 s
   for the earbuds to echo it, then carries on regardless. PairFree writes the checksum and carries
@@ -690,11 +749,13 @@ sends them in JBL's app (owner, 2026-11-04), and no other.
   app gives them says; it does not compare them for these models.
 - Which models' LE side answers on the classic address, as the Tune Flex 2's does.
 - Whether the feature-family headphones (Junior, Quantum 360) answer the battery read `25`.
-- Protocol 4 has no recorded frame yet: sections 6 and 7 are from JBL's app alone.
+- Protocol 4's feature reads are recorded from the Peak 4 (`data/jbl/reports/2151_*.txt`);
+  the security steps themselves have no recording yet.
 - Section 4.8's settings have no recorded frame: they are from JBL's app alone. Whether the sound
   effect and audio limiter act on calls alone, as JBL's configs group them.
 - Whether a security-mode model answers commands before its step (mode 2's pairing report, mode
-  3's host checksum) is unknown; PairFree runs the step but does not block on it.
+  3's host checksum) is unknown; PairFree asks mode 2's PairingStatus before the reads and writes
+  mode 3's checksum without waiting.
 - What the acknowledgement's status values mean; PairFree reads a setting back rather than
   trusting them.
 - The equalizer (section 11) has no recorded frame: whether the earbuds answer the reads as JBL's app expects,
@@ -754,17 +815,18 @@ the descriptor write), and only after the discovery ask for the high connection 
 (Skullcandy's `n3`, up to three times). PairFree's `GattLink` now gives the link 10 s and the rest of the opening (discovery, the MTU, the subscription) 15 s from the moment the link is up, asks for
 the discovery again after 5 s of silence (twice, the second time after a refresh of Android's cache) and retries a status 133 for every brand; before, one 10 s budget covered all of it, which the reports of
 issues #140 and #327 show running out on phones where the link took seconds to come up or Android never called back after the discovery. The scan for the LE side (`JblFinder`) falls back to a scan with no
-filters when the filtered one fails (JBL's `qi.n.F`, "fallbackToUnfilteredScan") or shows no Harman advert in 4 s, and logs how many Harman adverts it saw. None of this has been seen to cure a phone: the
-Xiaomi reports (#96, #140, #325, #327) show a link that comes up and goes silent, or never comes up, and no recording of the vendor's app exists for them.
+filters when the filtered one fails (JBL's `qi.n.F`, "fallbackToUnfilteredScan") or shows no Harman advert in 4 s, and logs how many Harman adverts it saw. It ends at the first advert matching by the phone's
+name too, and the classic address is only the fallback (section 3). None of this has been seen to cure a phone: the Xiaomi reports (#96, #140, #325, #327) show a link that comes up and goes silent, or never comes up, and no recording of the vendor's app exists for them.
 
 **The LE Audio classes (read 2026-12-11, issue #247).** The Tune 670NC, 770NC and the Tour Pro 3 (`le_audio` in `devices.json`; the product list's `@lea`) are found by JBL's app in one of two ways (`hh.g.n`): in the
 phone's A2DP-connected list (`PROTOCOL_SPP`, the serial link of `gi.a.w`) or in the LE Audio profile's connected devices, group by group (`PROTOCOL_LEA`, `gi.a.w` sets the LE address of the lead earbud, then of the other,
 and `AirohaConnector` opens `GattLinkParam`'s defaults: Airoha's service, transport LE, connection priority high, MTU 517). PairFree opens Airoha's LE service when the pairing is LE-only or the LE Audio profile has the
 earbuds connected at the paired address (`Transport.leAudioConnected`, as for Sony), else the serial link, and for these models Airoha's LE service on the paired address last. The report of issue #247 (Tune 770NC,
 Galaxy S25 Ultra, Android 17) shows a classic-only pairing whose services are the standard ones and `fe010000-1234-5678-abcd-00805f9b34fb`, not `0099-AABBCCDDEEFF`: the serial link on `0099` fails, so JBL's app,
-which builds the same link for a classic pairing, would fail the same way unless the phone connects the earbuds over LE Audio. No vendor app names `fe010000-...` (searched in JBL 5.37.10 and the other Airoha apps read); it is
-also in other cheap Airoha-based earbuds' service lists. PairFree tries it first when the pair lists it and not `0099`, and after `0099` when both are listed. That RACE runs over it is an inference, marked as such in the
-connection report (each serial try is a line).
+which builds the same link for a classic pairing, would fail the same way unless the phone connects the earbuds over LE Audio. `fe010000-...` is JieLi's default custom serial service (`SppManager.UUID_DEFAULT_CUSTOM` in JieLi's firmware-update SDK, which the QCY,
+1MORE, Baseus and SOUNDPEATS apps bundle; JBL 5.37.10 does not name it), and cheap JieLi-style earbuds list it too. That suggests the unit of issue #247 is not the Airoha hardware
+JBL's app expects (another chip, or a copy); whether JBL's own app connects to it would settle that. PairFree tries it first when the pair lists it and not `0099`, and after `0099` when both are listed. That RACE runs over it is an inference, marked as such in the
+connection report (each serial try is a line). Read again 2026-12-17 (`SppController.createRfcomm`, `SppController.doConnect`, `UuidTable`, `SppLinkParam`): JBL's app calls `createRfcommSocketToServiceRecord` with `SppLinkParam`'s default `AIROHA_SPP_UUID` (`00000000-0000-0000-0099-AABBCCDDEEFF`) only, has no second UUID or fallback, never reads the paired device's service list, and never names `fe010000` or `COMMON_SPP_UUID`; so a pair that lists `fe010000-...` and no `0099` fails in JBL's app too. What only a report from the issue #247 phone can tell is whether the unit answers `0099` or `fe010000`, or whether that phone connects it over LE Audio.
 
 **Which transport (read in 5.37.10 on 2026-12-03, issue #171).** The product list's `connectType` does not decide it for the Airoha models whose control class is in `com.harman.cmdctrl.imp.control.u3.airoha` (Vibe Beam 2, Wave Beam 2, Endurance Race 2, Tune 775NC and 777NC, Quantum 910, 910P and 910X): the app finds them through the phone's A2DP-connected list, `gi.c.t` sets `PROTOCOL_SPP` unconditionally, and `AirohaConnector` builds a serial link on `...0099-AABBCCDDEEFF` at the paired classic address with a secure RFCOMM socket; its LE scan handlers (`gn.f0.onFound`, `onFoundLEADevice`) return early for an Airoha device ("isAirohaDevice"), so it never opens GATT to them. `data/jbl/devices.json` therefore says `BT` for these eight models, though the product list says `BLE`; before 0.23.1 PairFree followed the list and tried GATT on the classic address and on a scanned one, which gave a Vibe Beam 2 no answer (issue #171). The LE service is kept for earbuds paired as LE-only (LE Audio, above). No user has tried these earbuds with the serial route yet. The Tune 670NC and 770NC (`20B5`, `20B6`, `20B7`, `20B8`) say `BT` too since issue #247 (read 2026-12-06): their product list entries name `com.harman.cmdctrl.imp.control.u3.lea.Tune670ncControl` and `...lea.Tune770ncControl` in both `cmdCtrlList` and `leaCtrl` (`AppTool.getControlInfo` takes `cmdCtrlList`'s first entry, and `leaCtrl` only for `PROTOCOL_LEA`), so the `u3.airoha` classes of the same name are used by the 775NC and 777NC alone. `LeaAhBaseControl.connect` hands the device to `gi.a.w`, which for any protocol but `PROTOCOL_LEA` sets `PROTOCOL_SPP` on the classic address and opens Airoha's SDK connector (`AirohaHmSDK` for AB155x), the same serial link as above; only a device paired over LE Audio goes to the LE address, which PairFree already covers with Airoha's LE service on an LE-only pairing. Before this PairFree tried GATT on the classic address and a scan, and a Tune 770NC paired classic-only (services 1101, 110B, 110E, 111E and fe010000-1234-5678-abcd-00805f9b34fb) gave no answer (issue #247).
 
@@ -1008,9 +1070,24 @@ unstable sort: median-of-three pivots, branchless partitions, heapsort past a de
 version's `qsort` may order such bands differently, as JBL's app on it would too.
 
 **The curve.** JBL's app sets the sample rate to 48 kHz and passes the category through Harman's adapter, which moves
-JBL's preset numbers 0 to 99 up by one; a curve of the user's own goes as Harman's custom EQ, 103. Each band becomes
-`PeqBandInfo`: its frequency, gain and bandwidth (frequency over Q, in single precision), each printed and read
-back as a double (`Converter.getFloatAsDouble`); the master gain is the curve's left gain. The library makes, per
+JBL's preset numbers 0 to 99 up by one (`ih.b.e` on the older entry leaves 0 to 10 and 80 to 85, maps 201 to 102 and
+202 to 104, and sends the rest, 230 among them, as 103; `ih.b.d` maps 102 back to 201, 104 to 202 and the rest to 230).
+For a curve of the user's own, the category and the extra data's payload id depend on which of Airoha's two
+entry points the model's control class calls. `LiveBuds3Control` (the Live Buds 3), `WaveBeam2Control`,
+`VibeBeam2Control` and `EnduranceRace2Control` call `gi.c.G1` (`AirohaEQControl.setEQSettings2`) for every curve: the
+curve is an `EQSettings2` whose category is `EQSettings2.CUSTOMIZED_EQ`, 230 (`op.i` calls `setCategory(230)`; a preset
+keeps JBL's number), and `G1` flattens it into an `AirohaEQPayload` with Gson. `EQSettings2` has no `index`, so
+`AirohaEQPayload.index` keeps its default -1, which is the payload id in `PeqUiExtDataStru` (for presets too; Gson was
+read, not run). The other classes (`QuantumTwsControl`, `QuantumAirTwsControl`, `Quantum910Control`, and the
+`ReflectAeroControl`, `Tune670ncControl`, `Tune675ncControl`, `Tune770ncControl` and `LiveFree2Control` classes for
+every category but 201) call the older `gi.c.F1` (`AirohaEQControl.setEQSetting`) with an `EQPayload` whose `index` is
+the mapped category (103 for a curve of the user's own) and sample rate 44100; `ReflectAeroControl`, `Tune670ncControl`,
+`Tune675ncControl` and `Tune770ncControl` call `G1` for category 201 (PersoniFi), and `LiveFree2Control` calls
+`gi.c.j0` for it. PairFree writes the `G1` form (category 230, payload id -1, sample rate 48000) on the models marked
+`eq_settings2` in `data/jbl/devices.json` (the Live Buds 3, issue #4); on the other Airoha models it keeps its earlier
+bytes (category 103, payload id 0, sample rate 48000) for now. Each band becomes `PeqBandInfo`: its frequency, gain and
+bandwidth (frequency over Q, in single precision), each printed and read back as a double
+(`Converter.getFloatAsDouble`); the master gain is the curve's left gain. The library makes, per
 sample rate (44.1 and 48 kHz, and on the AB158x also 88.2 and 96), the band count, each stage's `b0`, `b1`, `b2`, `a1`
 and `a2` as 32-bit numbers in two shorts (high first; Q23 and Q22 values scaled to 2^31 and 2^30) and the master
 gain in Q26, after scaling each stage so the running response stays within range (a headroom of 1.19, and 18.0618 dB
@@ -1022,7 +1099,8 @@ chips take every curve, presets included, into custom slot 0, and on category 1 
 enabled.
 
 **The write** (`UpdateAndSavePeqData` with save on), each step waiting for the answer to the one before; any step
-that fails ends it:
+that fails ends it. A step that is not relayed takes any frame that is not a command and carries its command's id
+(`PeqStage.handleRespOrInd` checks the id, not the type):
 1. `0E2B` (sync of the UI data with the firmware): the UI data, then the peak in hundredths of a dB (four bytes). No
    answer awaited.
 2. `0E03` (real-time PEQ): `00`, the block count (two bytes), `00 00`, then per rate its id (1 44.1 kHz, 2 48, 5 88.2,
@@ -1032,8 +1110,10 @@ that fails ends it:
    destination, then the whole frame; the answer comes as an indication of `0D01` holding the other earbud's frame):
    the UI data at `EF00` plus the slot (keep-rescale 1, four zero bytes, then ten bands of 18 bytes: enabled, type 2,
    then frequency, gain, bandwidth and Q in hundredths, four bytes each), the extra data at `EF10` plus the slot
-   (category, payload id 0, sample rate 48000, four bytes each; the band count, two; the master gain in hundredths,
-   four) and the peak at `EF20` plus the slot (hundredths of a dB, four bytes).
+   (category, payload id, sample rate 48000, four bytes each; on the older entry a curve of the user's own is category
+   103 with payload id 0, and on the `eq_settings2` models category 230 with payload id -1, written `FF FF FF FF`;
+   then the band count, two; the master gain in hundredths, four) and the peak at `EF20` plus the slot (hundredths of
+   a dB, four bytes).
 5. NV key reads (`0A00`, the key and 1000): the audio path (`F233`, or `E401` on the AB158x and on an AB1568 or
    AB1565 whose NVDM version, NV key `1001`, is above 1), whose first entry with a zero second field names the PEQ
    subset's key (else the group base, `F234` or `E402`); then the subset: a count, then per group its entries (a count,
@@ -1048,7 +1128,7 @@ that fails ends it:
 Headphones (Airoha's `HEADSET`) skip the relays and step 3. Airoha's SDK also has an NV reclaim stage for the AB1562;
 its manager never queues it (checked: no code outside `PeqStageReclaimNvkeyRelay` names `PeqStageReclaimNvkey`), so PairFree sends none. The SDK reads the curve back (`AirohaPEQControl.getRunningEQSetting`, `GetUiDataThread`), and PairFree does too (2026-12-12, `jbl-airoha-peq-readback`; `JblPeqReadTest`):
 the audio path and subset as in step 5, the group in use with `0901` module 0 (a 1-based position in the subset), and for a custom group (a record whose coefficient key is custom slot 0 to 3) its UI data (`EF00` plus the slot, five header bytes and ten bands of 18 bytes: enabled, type, frequency, gain, bandwidth and Q in hundredths) and its extra data (`EF10` plus the slot: category, payload id, sample rate, band count, master gain in hundredths, 18 bytes).
-A group outside the custom slots is a preset by its position, which is Airoha's category (JBL's moved up one). On the chips that keep every curve in slot 0 the extra data's category says what is in it: 1 to 100 a preset (JBL's less one), 101 to 104 a curve of the user's own, shown with the bands and the master gain. The read follows the first battery poll (its answers are NV key data that name no key, so it waits until the connection's reads are answered)
+A group outside the custom slots is a preset by its position, which is Airoha's category (JBL's moved up one). On the chips that keep every curve in slot 0 the extra data's category says what is in it: 1 to 100 a preset (JBL's less one), 101 to 104 or 230 (`EQSettings2.CUSTOMIZED_EQ`, which the `eq_settings2` write leaves) a curve of the user's own, shown with the bands and the master gain. The read follows the first battery poll (its answers are NV key data that name no key, so it waits until the connection's reads are answered)
 and gives way to a write of the user's; the Sound tab follows it (`JblEqSpec.reports`).
 
 ### 11.3 Airoha's PEQ on protocol 4

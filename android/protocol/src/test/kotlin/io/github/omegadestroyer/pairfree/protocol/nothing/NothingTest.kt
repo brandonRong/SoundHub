@@ -95,9 +95,16 @@ class NothingTest {
         assertEquals("0101", hex(pro.change(SettingChange.Toggle("head_tracking", true))!!.single().payload))
         val a = session("B198")
         a.receive(reply(NothingCommand.GET_SPATIAL_AUDIO, "0100"))
-        assertEquals(Setting.Toggle("spatial_audio", true), setting(a, "spatial_audio"))
+        // Its card offers concert and movie beside on and off (Nothing X 3.10.5, EarSpatialAudioCard.initSpatialList: bits 8 and 16 of 28).
+        assertEquals(Setting.Choice("nt_spatial_mode", "on", listOf("off", "on", "concert", "movie")), setting(a, "nt_spatial_mode"))
         assertEquals(null, setting(a, "head_tracking"))
-        assertEquals("00", hex(a.change(SettingChange.Toggle("spatial_audio", false))!!.single().payload))
+        assertEquals("00", hex(a.change(SettingChange.Choice("nt_spatial_mode", "off"))!!.single().payload))
+        assertEquals("02", hex(a.change(SettingChange.Choice("nt_spatial_mode", "concert"))!!.single().payload))
+        assertEquals("03", hex(a.change(SettingChange.Choice("nt_spatial_mode", "movie"))!!.single().payload))
+        a.receive(reply(NothingCommand.GET_SPATIAL_AUDIO, "03"))
+        assertEquals("movie", (setting(a, "nt_spatial_mode") as Setting.Choice).value)
+        // The Headphone (1) Pro's table says nothing of them.
+        assertEquals(null, setting(pro, "nt_spatial_mode"))
     }
 
     /** A user's report from a Nothing Ear (3) B201 (issue #334, data/nothing/reports/B201_1.0.1.68.txt): every answer in it is read. */
@@ -235,6 +242,19 @@ class NothingTest {
         val piecewise = stream.toList().chunked(7).flatMap { split.feed(it.toByteArray()) }
         assertEquals(3, piecewise.size)
         assertEquals(3, split.crcMismatches)
+    }
+
+    /** Frames whose CRC follows another rule are read, and the parser names the rule so a device report settles which one the earbuds use. */
+    @Test
+    fun aCrcOfAnotherRuleIsNamed() {
+        val parser = NothingParser()
+        val noStart = wire(NothingCommand.GET_DEVICE_MODEL, "85b1") { NothingFrame.crc16(it, 1, it.size) }
+        val requestCmd = wire(NothingCommand.GET_HOST_VERSION_DEVICE, hex("1.0.1.74".encodeToByteArray())) {
+            NothingFrame.crc16(it.copyOf().also { b -> b[4] = (b[4].toInt() or 0x80).toByte() })
+        }
+        assertEquals(2, parser.feed(noStart + requestCmd).size)
+        assertEquals(mapOf("MODBUS without the start byte" to 1, "MODBUS with the command's bit 15 set" to 1), parser.crcVariantHits)
+        assertEquals(0, parser.crcMismatches)
     }
 
     /** A frame that sets the CRC bit but arrives as exactly header and payload is one without CRC bytes, as Nothing X's splitter takes it. */
@@ -619,6 +639,24 @@ class NothingTest {
         cmf.receive(reply(NothingCommand.GET_KEY_CONFIGURATION, "04060a0701060a010b0605012306010716"))
         assertEquals(Setting.Choice("touch_single_slider_whole", "bass_boost", listOf("bass_boost", "treble_boost")), setting(cmf, "touch_single_slider_whole"))
         assertEquals("0106050124", hex(cmf.change(SettingChange.Choice("touch_single_slider_whole", "treble_boost"))!!.single().payload))
+    }
+
+    /**
+     * Issue #341: a CMF Buds Pro 2 that reports product B195, which Nothing X 3.10.5 does not list, answered the key table (its device
+     * report's C018) and PairFree offered no touch controls. B195's table is B187's, as its 15 keys are.
+     */
+    @Test
+    fun cmfBudsPro2WithProductB195HasTheTouchControlsAndTheCaseDial() {
+        val s = session("B195", "1.0.1.59")
+        assertEquals("CMF Buds Pro 2", s.model?.name)
+        s.receive(reply(NothingCommand.GET_KEY_CONFIGURATION,
+            "0f02010201020103010201070102010901030102010301030103010701030109010401010904010208040103010401070104010a010409020104090301"))
+        assertTrue(s.groups.any { it.key == "touch_left" } && s.groups.any { it.key == "touch_right" })
+        assertEquals(
+            listOf("touch_single_dial", "touch_double_dial", "touch_double_call_dial", "touch_triple_dial", "touch_triple_call_dial", "touch_hold_dial", "touch_turn_dial"),
+            s.groups.first { it.key == "touch_dial" }.settings.map { it.key },
+        )
+        assertEquals("0104010a17", hex(s.change(SettingChange.Choice("touch_turn_dial", "volume_control"))!!.single().payload))
     }
 
     @Test

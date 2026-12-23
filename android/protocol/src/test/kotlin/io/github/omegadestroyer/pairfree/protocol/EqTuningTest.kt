@@ -5,6 +5,8 @@ import io.github.omegadestroyer.pairfree.protocol.earfun.EarfunSession
 import io.github.omegadestroyer.pairfree.protocol.jbl.JblEq
 import io.github.omegadestroyer.pairfree.protocol.onemore.OneMoreModels
 import io.github.omegadestroyer.pairfree.protocol.onemore.OneMoreSession
+import io.github.omegadestroyer.pairfree.protocol.motorola.MotorolaModels
+import io.github.omegadestroyer.pairfree.protocol.motorola.MotorolaSession
 import io.github.omegadestroyer.pairfree.protocol.soundcore.SoundcoreNormalizedEqualizer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -61,10 +63,32 @@ class EqTuningTest {
     }
 
     @Test
+    fun motorolasOwnBandsGiveTheSameBytes() {
+        for (model in MotorolaModels.ALL) {
+            val bands = MotorolaSession(model).eqBandsHz
+            val gains = List(bands.size) { if (it % 2 == 0) 1.0 else -2.0 }
+            val tune = MotorolaSession(model).eqBaseBands.map { EqBandTune(it.hz, it.q) }
+            val plain = hex(MotorolaSession(model).eqCustomFramesDb(gains, 0)!!)
+            assertEquals(plain, hex(MotorolaSession(model).eqTunedFrames(gains, tune, 0)!!), model.name)
+            assertNotEquals(plain, hex(MotorolaSession(model).eqTunedFrames(gains, tune.moved(), 0)!!), model.name)
+        }
+    }
+
+    @Test
     fun jblsOwnBandsAreTheCurveItsAppWrites() {
         val gains = List(JblEq.BANDS_HZ.size) { it.toFloat() / 2 }
         assertEquals(JblEq.custom(gains), JblEq.custom(gains, tune = JblEq.BANDS_HZ.map { EqBandTune(it, 1.0) }))
         assertEquals(1007f, JblEq.custom(gains, tune = JblEq.BANDS_HZ.map { EqBandTune(it + 7, 2.5) })[5].hz)
+    }
+
+    /** The earbuds' own bands give the bytes the app writes; moved bands change them (issue #342, restored after 0.24.2). */
+    @Test
+    fun soundcoresParametricOwnBandsGiveTheSameBytes() {
+        val gains = List(SoundcoreNormalizedEqualizer.CUSTOM_HZ.size) { 0.5 }
+        val tune = SoundcoreNormalizedEqualizer.CUSTOM_HZ.map { EqBandTune(it, SoundcoreNormalizedEqualizer.CUSTOM_Q) }
+        val plain = SoundcoreNormalizedEqualizer.custom(gains, null).body
+        assertEquals(hex(listOf(plain)), hex(listOf(SoundcoreNormalizedEqualizer.custom(gains, null, tune).body)))
+        assertNotEquals(hex(listOf(plain)), hex(listOf(SoundcoreNormalizedEqualizer.custom(gains, null, tune.moved()).body)))
     }
 
     /**
