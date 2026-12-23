@@ -1,0 +1,44 @@
+{
+  "_about": "SoundHub • follow Android light/dark with the same tones as the device shelf.",
+  "name": "SoundHub",
+  "order": 0,
+  "dark": {
+    "background": "#101916",
+    "panel": "#1e2b27",
+    "raised": "#29493f",
+    "hairline": "#40554c",
+    "text": "#ecf4ed",
+    "secondary_text": "#b9ccc3",
+    "label": "#b0d8c4",
+    "accent": "#92e3c0",
+    "on_accent": "#11382c",
+    "destructive": "#ffb39e"
+  },
+  "light": {
+    "background": "#f5f4ed",
+    "panel": "#fffef9",
+    "raised": "#e0f0e9",
+    "hairline": "#d1ded6",
+    "text": "#162d29",
+    "secondary_text": "#52645f",
+    "label": "#396355",
+    "accent": "#115443",
+    "on_accent": "#ffffff",
+    "destructive": "#a53318"
+  },
+  "type": {
+    "text": "system",
+    "numbers": "system",
+    "label_caps": false
+  },
+  "shape": {
+    "hairline": 1,
+    "corner": 20,
+    "small_corner": 12,
+    "panel_border": false
+  },
+  "art": {
+    "style": "line",
+    "stroke": 1.0
+  }
+}

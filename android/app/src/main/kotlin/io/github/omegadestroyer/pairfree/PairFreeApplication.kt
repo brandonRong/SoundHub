@@ -4,6 +4,9 @@ package io.github.omegadestroyer.pairfree
 import io.github.omegadestroyer.pairfree.protocol.UnlistedReport
 import android.bluetooth.BluetoothDevice
 import android.Manifest
+import io.github.omegadestroyer.pairfree.island.IslandModels
+import io.github.omegadestroyer.pairfree.brands.SonySpec
+import io.github.omegadestroyer.pairfree.brands.BoseSpec
 import android.annotation.SuppressLint
 import android.app.Application
 import android.bluetooth.BluetoothAdapter
@@ -201,6 +204,19 @@ class Hub(private val app: Application) {
     private fun listing(d: BluetoothDevice): Pair<Paired?, String> {
         val name = d.name ?: d.address
         val uuids = d.uuids.orEmpty().map { it.uuid.toString() }
+        // Match both XM3 models independently. A local alias may hide the remote name.
+        if (d.type != BluetoothDevice.DEVICE_TYPE_LE) {
+            val slot = IslandModels.identify(name).takeIf { it >= 0 }
+                ?: IslandModels.identify(d.alias).takeIf { it >= 0 }
+                ?: (0..2).firstOrNull { app.getSharedPreferences("island", Context.MODE_PRIVATE)
+                    .getString("device$it", null) == d.address }
+            if (slot != null && slot in 0..2) {
+                val canonical = IslandModels.NAME[slot]
+                val paired = if (slot == 0) BoseSpec.paired(d.address, "Bose $canonical", uuids)
+                    else SonySpec.paired(d.address, canonical, uuids)
+                if (paired != null) return paired.copy(alias = d.alias?.takeIf { it.isNotBlank() }) to ""
+            }
+        }
         // The brand first (Identify, data/identify.json), then that brand's own code picks the model and the
         // service to open ([io.github.omegadestroyer.pairfree.brands.BrandSpec.paired]); a brand's earbuds it cannot
         // control (Sony's LE side, 1MORE's Tuya models, EarFun's on other chips) drop out there.

@@ -207,6 +207,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app), EarbudsActions, Ca
     private val _bluetoothOn = MutableStateFlow(true)
     val bluetoothOn: StateFlow<Boolean> = _bluetoothOn.asStateFlow()
 
+    /** A dashboard tap must never silently fall back to the previously used device. */
+    fun fromIsland(address: String?) {
+        val live = connectedDevice()
+        if (address != null && live?.address == address) return
+        switchEarbuds()
+        if (address == null || !checkPermission()) return
+        val selected = _paired.value.firstOrNull { it.address == address }
+        if (selected != null) connect(selected) else android.widget.Toast.makeText(
+            getApplication(), "设备已离线或配对信息已变化，请返回蓝牙设置检查", android.widget.Toast.LENGTH_LONG
+        ).show()
+    }
+
     fun onStart() {
         hub.screens(visible = true)
         _hasPermission.value = checkPermission()

@@ -34,36 +34,28 @@
         tools:node="remove" />
 
     <!-- Nothing leaves the phone except files the user exports: no cloud backup or device transfer. -->
+    <queries>
+        <package android:name="com.bose.bosemusic" />
+        <package android:name="com.sony.songpal.mdr" />
+        <package android:name="com.zoundindustries.marshallbt" />
+    </queries>
     <application
         android:name=".PairFreeApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/sy_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
-        <!-- singleTask: a bug report shared from the notification reaches the running app,
-             not a second copy that would open its own connection. -->
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:launchMode="singleTask">
+        <activity android:name=".island.IslandHome" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- A bug report for the EQ capture (docs/DESIGN.md). Android shares one with its
-                 screenshot, as several files. -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="application/vnd.android.bugreport" />
-                <data android:mimeType="application/zip" />
-                <data android:mimeType="application/x-zip-compressed" />
-            </intent-filter>
         </activity>
+        <activity android:name=".island.ActonActivity" android:exported="false" />
+        <activity android:name=".MainActivity" android:exported="false" android:launchMode="singleTask" />
 
         <service
             android:name=".status.StatusService"

@@ -259,7 +259,11 @@ private fun HomeScreen(
                 val link = stringResource(if (live) R.string.connected else R.string.reconnecting)
                 Label(listOfNotNull(link, firmware).joinToString("  ·  "), color = if (live) Look.colors.label else Look.colors.accent)
             }
-            AppButton(stringResource(R.string.switch_earbuds), actions::switchEarbuds)
+            val activity = androidx.activity.compose.LocalActivity.current
+            AppButton(stringResource(R.string.switch_earbuds), {
+                actions.switchEarbuds()
+                if (activity?.intent?.getBooleanExtra("island", false) == true) activity.finish()
+            })
         }
 
         // The phone is not playing through these earbuds: offer to make it (issue #48).

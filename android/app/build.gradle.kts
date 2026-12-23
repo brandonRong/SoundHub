@@ -117,16 +117,17 @@ val builtInLanguages = listOf("en") + file("src/main/res").listFiles().orEmpty()
 android {
     namespace = "io.github.omegadestroyer.pairfree"
     compileSdk = 37
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "io.github.omegadestroyer.pairfree"
+        applicationId = "cn.shengyu.soundhub"
         // Android 12: BLUETOOTH_CONNECT is the only permission (docs/DESIGN.md).
         // Going lower would also need the old BLUETOOTH permission.
         minSdk = 31
         targetSdk = 37
         // x.y.z, and the code is x * 1,000,000 + y * 1,000 + z (tools/test_version.py checks it).
-        versionCode = 24002
-        versionName = "0.24.2"
+        versionCode = 1
+        versionName = "1.0"
         buildConfigField("String[]", "LANGUAGES", builtInLanguages.joinToString(prefix = "{", postfix = "}") { "\"$it\"" })
     }
 

@@ -20,7 +20,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) shared(intent)
+        if (savedInstanceState == null) receive(intent)
         enableEdgeToEdge()
         setContent {
             LookTheme {
@@ -33,7 +33,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        shared(intent)
+        setIntent(intent)
+        receive(intent)
+    }
+
+    private fun receive(intent: Intent) {
+        if (intent.getBooleanExtra("island", false)) {
+            vm.fromIsland(intent.getStringExtra("target"))
+        } else shared(intent)
     }
 
     /**

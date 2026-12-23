@@ -8,7 +8,7 @@
       The sections: the first screens, Home, a brand's own settings by brand, the fit test, the recording, the widget,
       and at the end the EQ preset names, which are generated.
     -->
-    <string name="app_name" translatable="false">PairFree</string>
+    <string name="app_name" translatable="false">声屿</string>
 
     <!-- The app's language. %1$s is the language's own name, or app_language_system. -->
     <string name="app_language">Language: %1$s</string>
@@ -1010,7 +1010,7 @@
     <string name="rename_note">Only this phone shows the new name, as in Android\'s Bluetooth settings; the earbuds keep their own. Android asks you to link PairFree to the earbuds the first time.</string>
     <string name="rename_failed">Android did not accept the name. Link PairFree to the earbuds and try again.</string>
     <string name="status_title">Status notification</string>
-    <string name="status_option_pairfree">PairFree</string>
+    <string name="status_option_pairfree">声屿</string>
     <string name="status_option_fast_pair">Fast Pair</string>
     <string name="status_option_none">None</string>
     <string name="status_note_pairfree">The battery and buttons for noise control in the notification shade while these earbuds are connected. PairFree keeps their connection open meanwhile, so their official app cannot connect.</string>
@@ -2778,4 +2778,5 @@
     <string name="setting_sleep_post_sleep_local">Play the sleep sounds</string>
     <string name="setting_sleep_post_sleep_pause">Pause the audio</string>
     <!-- Brand rows: end of the generated section. -->
+    <string name="look_island">声屿</string>
 </resources>
