@@ -1,24 +1,19 @@
 ---
-name: Device report
-about: Probe output from a pair of earbuds
-title: "Device report: <model>"
-labels: device-report
+name: 声屿使用反馈
+about: 反馈设备识别、连接、控制或界面问题
+title: "[声屿] "
 ---
 
-**Model (as on the box):**
+<!-- 这是公开页面。请删除真实姓名、蓝牙设备名、地址、序列号、联系方式等信息。不要附带原始系统报告或抓包文件。 -->
 
-**Bluetooth name when pairing:**
+**遇到的问题**
 
-**Firmware version shown in the official app, if known:**
+**如何复现**
 
-**Computer and operating system:**
+**期望的效果**
 
-**How you connected** (`--mac` or `--port`):
+**声屿版本、Android 版本、设备型号**
 
-**Probe output** (paste all of it):
+**可选的声屿日志**
 
-```
-
-```
-
-**Anything you tried with `--set`, and what happened:**
+<!-- 首页 → 日志反馈 → 复制日志。确认内容后再粘贴。 -->

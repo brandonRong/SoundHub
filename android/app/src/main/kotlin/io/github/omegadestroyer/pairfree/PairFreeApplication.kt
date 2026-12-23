@@ -5,6 +5,10 @@ import io.github.omegadestroyer.pairfree.protocol.UnlistedReport
 import android.bluetooth.BluetoothDevice
 import android.Manifest
 import io.github.omegadestroyer.pairfree.island.IslandModels
+import io.github.omegadestroyer.pairfree.island.IslandLog
+import io.github.omegadestroyer.pairfree.island.IslandLog.Event
+import io.github.omegadestroyer.pairfree.brands.AppleSpec
+import io.github.omegadestroyer.pairfree.brands.HuaweiSpec
 import io.github.omegadestroyer.pairfree.brands.SonySpec
 import io.github.omegadestroyer.pairfree.brands.BoseSpec
 import android.annotation.SuppressLint
@@ -270,18 +274,21 @@ class Hub(private val app: Application) {
     private fun listing(d: BluetoothDevice): Pair<Paired?, String> {
         val name = d.name ?: d.address
         val uuids = d.uuids.orEmpty().map { it.uuid.toString() }
-        // Match both XM3 models independently. A local alias may hide the remote name.
-        if (d.type != BluetoothDevice.DEVICE_TYPE_LE) {
-            val slot = IslandModels.identify(name).takeIf { it >= 0 }
-                ?: IslandModels.identify(d.alias).takeIf { it >= 0 }
-                ?: (0..2).firstOrNull { app.getSharedPreferences("island", Context.MODE_PRIVATE)
-                    .getString("device$it", null) == d.address }
-            if (slot != null && slot in 0..2) {
-                val canonical = IslandModels.NAME[slot]
-                val paired = if (slot == 0) BoseSpec.paired(d.address, "Bose $canonical", uuids)
-                    else SonySpec.paired(d.address, canonical, uuids)
-                if (paired != null) return paired.copy(alias = d.alias?.takeIf { it.isNotBlank() }) to ""
+        // Use the shelf's exact model and manual associations. Speaker controls are separate.
+        val slot = IslandModels.resolve(d.name, d.alias, d.address, app.getSharedPreferences("island", Context.MODE_PRIVATE).all)
+        if (slot == IslandModels.ACTON || slot == IslandModels.GO)
+            return null to "speaker controlled from the SoundHub dashboard"
+        if (slot >= 0 && d.type != BluetoothDevice.DEVICE_TYPE_LE) {
+            val canonical = IslandModels.NAME[slot]
+            val paired = when (slot) {
+                0 -> BoseSpec.paired(d.address, "Bose $canonical", uuids)
+                1, 2 -> SonySpec.paired(d.address, canonical, uuids)
+                IslandModels.PODS2 -> AppleSpec.paired(d.address, "AirPods (2nd generation)", uuids)
+                IslandModels.PODS3 -> AppleSpec.paired(d.address, "AirPods (3rd generation)", uuids)
+                IslandModels.CLIP -> HuaweiSpec.paired(d.address, canonical, uuids)
+                else -> null
             }
+            if (paired != null) return paired.copy(alias = d.alias?.takeIf { it.isNotBlank() && it != paired.name }) to ""
         }
         // The brand first (Identify, data/identify.json), then that brand's own code picks the model and the
         // service to open ([io.github.omegadestroyer.pairfree.brands.BrandSpec.paired]); a brand's earbuds it cannot
@@ -341,7 +348,32 @@ class Hub(private val app: Application) {
         // SoundPEATS earbuds cannot report their EQ, so each newly opened channel gets this phone's back.
         // It also notes when its channel is open, so a recording can leave out what it sent itself.
         scope.launch {
+            var lastSlot = -1
             connection.status.collect {
+                // Do not serialize the device, the alias, exception messages or protocol payloads.
+                val entry = when (it) {
+                    is LinkStatus.Connecting -> it.device to Event.CONNECTING
+                    is LinkStatus.Connected -> it.device to Event.CONNECTED
+                    is LinkStatus.Reconnecting -> it.device to Event.RECONNECTING
+                    is LinkStatus.Failed -> it.device to when (it.reason) {
+                        LinkStatus.Reason.BLUETOOTH_OFF -> Event.BLUETOOTH_OFF
+                        LinkStatus.Reason.COULD_NOT_OPEN -> Event.COULD_NOT_OPEN
+                        LinkStatus.Reason.LOST -> Event.LOST
+                        LinkStatus.Reason.NO_PERMISSION -> Event.NO_PERMISSION
+                        LinkStatus.Reason.NO_SCAN_PERMISSION -> Event.NO_SCAN_PERMISSION
+                        LinkStatus.Reason.NEEDS_NEWER_ANDROID -> Event.NEEDS_NEWER_ANDROID
+                        LinkStatus.Reason.HIDDEN_BY_ANDROID -> Event.HIDDEN_BY_ANDROID
+                        LinkStatus.Reason.NOT_FOUND -> Event.NOT_FOUND
+                    }
+                    LinkStatus.Idle -> null
+                }
+                if (entry != null) {
+                    lastSlot = IslandModels.identify(entry.first.name)
+                    IslandLog.record(app, lastSlot, entry.second)
+                } else if (lastSlot >= 0) {
+                    IslandLog.record(app, lastSlot, Event.IDLE)
+                    lastSlot = -1
+                }
                 if (it is LinkStatus.Connected) {
                     equalizer.channelOpened(it.device.address)
                     if (openSince == null) openSince = snoopClockMs()

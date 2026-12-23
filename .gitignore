@@ -65,3 +65,10 @@ Sync.txt
 
 # Logs of tools/verify_all.py
 build-logs/
+
+# SoundHub local tools, signatures, feedback and optional personal photo pack
+.serena/
+*.p12
+*.dpapi
+android/app/src/main/assets/devices/
+SoundHub-log-*.txt

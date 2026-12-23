@@ -3,6 +3,8 @@ package io.github.omegadestroyer.pairfree.island;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.RectF;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -12,12 +14,24 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.View;
 
-/** Small, resolution-independent portraits for the four devices on the island. */
+/** Product photograph, or a built-in vector portrait in builds without private assets. */
 public final class IslandArt extends View {
     private final Picture art = new Picture();
+    private final RectF bounds = new RectF();
+    private final Path mask = new Path();
+    private final Paint imagePaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+    private final int slot;
+    private IslandPhotos.Image image;
+    private int request;
 
     public IslandArt(Context c, int device) {
         super(c);
+        slot = device;
+        GradientDrawable backdrop = new GradientDrawable();
+        backdrop.setColor(0xfff0f3f1);
+        backdrop.setCornerRadius(15 * getResources().getDisplayMetrics().density);
+        setBackground(backdrop);
+        setClipToOutline(true);
         // The card already announces the device name. Keep its illustration decorative.
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         Canvas canvas = art.beginRecording(180, 168);
@@ -28,6 +42,9 @@ public final class IslandArt extends View {
                 case 1: d.headphones(); break;
                 case 2: d.sonyBuds(); break;
                 case 3: d.speaker(); break;
+                case 4: d.portable(); break;
+                case 5: case 6: d.pods(device == 6); break;
+                case 7: d.clips(); break;
                 default: throw new IllegalArgumentException("Unknown device");
             }
         } finally {
@@ -35,8 +52,52 @@ public final class IslandArt extends View {
         }
     }
 
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        reload();
+    }
+
+    void reload() {
+        int id = ++request;
+        image = IslandPhotos.cached(slot);
+        invalidate();
+        if (image != null) return;
+        Context app = getContext().getApplicationContext();
+        IslandPhotos.IO.execute(() -> {
+            IslandPhotos.Image loaded = IslandPhotos.load(app, slot);
+            post(() -> {
+                if (id != request || !isAttachedToWindow()) return;
+                image = loaded;
+                invalidate();
+            });
+        });
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldWidth, int oldHeight) {
+        super.onSizeChanged(w,h,oldWidth,oldHeight);
+        float radius = 15 * getResources().getDisplayMetrics().density;
+        mask.reset();
+        mask.addRoundRect(0,0,w,h,radius,radius,Path.Direction.CW);
+    }
+
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
+        if (image != null && image.bitmap != null) {
+            int saveImage = c.save();
+            c.clipPath(mask);
+            if (!image.custom) {
+                int edge = image.bitmap.getPixel(0, 0);
+                c.drawColor(android.graphics.Color.alpha(edge) < 245 ? 0xffffffff : edge);
+            }
+            int w = image.source == null ? image.bitmap.getWidth() : image.source.width();
+            int h = image.source == null ? image.bitmap.getHeight() : image.source.height();
+            float factor = Math.min((float)getWidth() / w, (float)getHeight() / h);
+            float x = (getWidth() - w * factor) / 2, y = (getHeight() - h * factor) / 2;
+            bounds.set(x, y, getWidth() - x, getHeight() - y);
+            c.drawBitmap(image.bitmap, image.source, bounds, imagePaint);
+            c.restoreToCount(saveImage);
+            return;
+        }
         float s = Math.min(getWidth() / 180f, getHeight() / 168f);
         if (s <= 0) return;
         int save = c.save();
@@ -213,6 +274,65 @@ public final class IslandArt extends View {
                 c.scale(side, 1);
                 color(GOLD);
                 label("SONY", "serif", Typeface.BOLD, 8, -15 * side, -2);
+                c.restore();
+            }
+        }
+
+        void portable() {
+            shadow(92, 133, 83, 11);
+            c.save();
+            c.rotate(-9, 90, 85);
+            color(INK);
+            box(4, 45, 46, 32, 14);
+            color(0xffe1e9e5);
+            box(11, 52, 28, 18, 10);
+            ramp(29, 39, 142, 145, 0xff60656a, 0xff181a1e, INK);
+            box(26, 36, 144, 98, 31);
+            color(0x44747980);
+            for (int x = 46; x < 152; x += 4) c.drawLine(x, 45, x, 124, p);
+            color(0xffc7c7c5);
+            label("JBL", "sans-serif-condensed", Typeface.BOLD, 42, 99, 99);
+            c.restore();
+        }
+
+        void pods(boolean third) {
+            shadow(90, 146, 72, 9);
+            float w = third ? 63 : 49;
+            ramp(90-w, 69, 90+w, 112, 0xffd1d6da, 0xffffffff, 0xffe9ebed, 0xffbabfc7);
+            box(90-w, 18, w*2, 75, 30);
+            color(0xffcbd2da);
+            box(97-w, 25, w*2-14, 57, 26);
+            for (int side : new int[]{-1, 1}) {
+                float x = 90 + side * (third ? 26 : 21);
+                ramp(x-21, 29, x+18, 68, 0xffb5bbc6, 0xffffffff, 0xfffafcff, 0xffc0c5cd);
+                box(x-8, 48, 16, 56, 8);
+                oval(x, 47, third ? 22 : 19, third ? 19 : 21);
+                color(INK);
+                oval(x+side*6, 45, third ? 7 : 5, 6);
+            }
+            ramp(90-w, 80, 90+w, 96, 0xffb7bfc7, 0xfffcfdfe, 0xffffffff, 0xffcdd1d8);
+            box(90-w, 72, w*2, 72, 25);
+            box(90-w, 72, w*2, 33, 6);
+            color(0xff51be61);
+            oval(90, 86, 2, 2);
+        }
+
+        void clips() {
+            shadow(90, 132, 82, 9);
+            for (int side : new int[]{-1, 1}) {
+                c.save();
+                c.translate(90 + 44 * side, 80);
+                c.rotate(-side * 22);
+                color(0xff6389af);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(10);
+                c.drawArc(-27, -36, 27, 36, side > 0 ? -90 : 90, 180, false, p);
+                p.setStyle(Paint.Style.FILL);
+                for (int y : new int[]{-32, 29}) {
+                    ramp(-23, y-20, 12, y+20, 0xff6e94b9, 0xffe3f4ff, 0xffb6d4ec, 0xff567ea1);
+                    oval(0, y, y < 0 ? 23 : 19, 20);
+                    if (y > 0) { color(0xff3d5671); oval(0, y, 9, 6); }
+                }
                 c.restore();
             }
         }

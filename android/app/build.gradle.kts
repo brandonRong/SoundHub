@@ -121,7 +121,7 @@ android {
 
     defaultConfig {
         applicationId = "cn.shengyu.soundhub"
-        // Android 12: BLUETOOTH_CONNECT is the only permission (docs/DESIGN.md).
+        // Android 12 introduced BLUETOOTH_CONNECT for paired devices.
         // Going lower would also need the old BLUETOOTH permission.
         minSdk = 31
         targetSdk = 37
@@ -132,15 +132,15 @@ android {
     }
 
     // The release key lives outside the repo. Its file and passwords come from
-    // ~/.gradle/gradle.properties (soundpeter.*); without them a release build is unsigned.
-    val releaseStore = providers.gradleProperty("soundpeter.storeFile").orNull
+    // ~/.gradle/gradle.properties (soundhub.*); without them a release build is unsigned.
+    val releaseStore = providers.gradleProperty("soundhub.storeFile").orNull
     signingConfigs {
         if (releaseStore != null) {
             create("release") {
                 storeFile = file(releaseStore)
-                storePassword = providers.gradleProperty("soundpeter.storePassword").get()
-                keyAlias = providers.gradleProperty("soundpeter.keyAlias").get()
-                keyPassword = providers.gradleProperty("soundpeter.keyPassword").get()
+                storePassword = providers.gradleProperty("soundhub.storePassword").get()
+                keyAlias = providers.gradleProperty("soundhub.keyAlias").get()
+                keyPassword = providers.gradleProperty("soundhub.keyPassword").get()
             }
         }
     }

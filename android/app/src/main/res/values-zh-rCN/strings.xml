@@ -467,7 +467,7 @@
     <string name="capture_choose">选择错误报告</string>
     <string name="capture_reading">正在读取错误报告。这可能需要一分钟。</string>
     <string name="capture_privacy_title">声屿读取什么</string>
-    <string name="capture_privacy">声屿只在这部手机上读取错误报告。从其中的蓝牙日志里，它只读取与声屿支持品牌的耳机之间交换的消息，跳过其他一切。已知消息会屏蔽地址和序列号。未知消息只显示简短预览和技术摘要。Soundcore 传输可能包含大小、时序和可识别的文件格式细节；文件名、标识符、音频内容和已知睡眠历史消息会被略去。它不保留该文件。在你自己在浏览器中提交报告之前，什么都不会发送。声屿完全没有联网权限。</string>
+    <string name="capture_privacy">声屿只在这部手机上读取错误报告。从其中的蓝牙日志里，它只读取与声屿支持品牌的耳机之间交换的消息，跳过其他一切。已知消息会屏蔽地址和序列号。未知消息只显示简短预览和技术摘要。Soundcore 传输可能包含大小、时序和可识别的文件格式细节；文件名、标识符、音频内容和已知睡眠历史消息会被略去。它不保留该文件。打开预填页面会把报告交给浏览器和 GitHub，提交后公开。声屿本身没有联网权限。</string>
     <string name="capture_source">查看声屿源代码</string>
     <string name="capture_no_log">这个错误报告没有蓝牙日志。请把「蓝牙 HCI snoop 日志」设为「启用」，关闭再打开蓝牙，重新使用官方 App，然后获取新的错误报告。</string>
     <string name="capture_none">这个错误报告的蓝牙日志里没有声屿支持耳机的任何内容。请确认在使用官方 App 之前，snoop 日志设为「启用」而非「已过滤」，并且蓝牙已关闭再打开。</string>
@@ -513,7 +513,7 @@
     <string name="capture_send">在 GitHub 上发送</string>
     <string name="capture_share">用其他方式分享报告</string>
     <string name="capture_name_first">至少为一条曲线命名才能发送报告。</string>
-    <string name="capture_send_hint">目前还没有任何数据离开这部手机。「在 GitHub 上发送」会复制报告并在浏览器中打开一个已填好内容的新 issue。只有你在那里提交 issue 时才会发送。如果 issue 是空的，请把报告粘贴进去。</string>
+    <string name="capture_send_hint">点按会复制报告并交给浏览器和 GitHub 预填，链接可能留在浏览记录中。请检查内容，提交后公开。如果页面为空，可以粘贴报告。</string>
     <string name="capture_copied">已复制。如果 GitHub 上的新 issue 是空的，请把报告粘贴进去，然后提交。</string>
     <string name="setting_auto_pause">取出一只耳机时暂停</string>
     <string name="setting_siren_detect">警笛检测</string>

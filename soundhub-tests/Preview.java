@@ -30,6 +30,7 @@ public class Preview { public static class TestHome extends IslandActivity { int
        return set;
    }
    static void collect(View v,String filename) throws Exception{
+       awaitPhotos();
        int w=v.getWidth(),h=v.getHeight();
        System.out.println("-- "+filename+" "+w+"x"+h);
        for(TextView t:find(v)){
@@ -90,6 +91,12 @@ public class Preview { public static class TestHome extends IslandActivity { int
        target.scrollTo(0,0);
        ShadowLooper.idleMainLooper();
    }
+    static void awaitPhotos() throws Exception {
+       java.lang.reflect.Field pool=Class.forName("io.github.omegadestroyer.pairfree.island.IslandPhotos").getDeclaredField("IO");
+       pool.setAccessible(true);
+       ((java.util.concurrent.ExecutorService)pool.get(null)).submit(()->{}).get(12,java.util.concurrent.TimeUnit.SECONDS);
+       ShadowLooper.idleMainLooper();
+    }
     static void onePlusInsets(View base) throws Exception{
        ViewGroup content=(ViewGroup)base.findViewById(android.R.id.content);
        View page=content.getChildAt(0);
@@ -117,19 +124,19 @@ public class Preview { public static class TestHome extends IslandActivity { int
            View root=app.getWindow().getDecorView();
            if(base.equals("oneplus13"))onePlusInsets(root);
            collect(root,base); checkEnd(root,base);
-           Assert.assertEquals(4,find(root).stream().filter(t -> t.getText().toString().equals("原厂")).count());
+           Assert.assertEquals(8,find(root).stream().filter(t -> String.valueOf(t.getContentDescription()).endsWith(" 详情")).count());
            ctl.pause().stop().restart().start().resume();
            ShadowLooper.idleMainLooper();
        }
     }
 
-    @Test @Config(qualifiers="zh-rCN-w400dp-h880dp-576dpi") public void allFourPaired()throws Exception {
+    @Test @Config(qualifiers="zh-rCN-w400dp-h880dp-576dpi") public void allEightPaired()throws Exception {
         Application app = RuntimeEnvironment.getApplication();
         Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_SCAN);
         android.bluetooth.BluetoothAdapter bt=app.getSystemService(android.bluetooth.BluetoothManager.class).getAdapter();
         Shadows.shadowOf(bt).setEnabled(true);
         Shadows.shadowOf(bt).setState(android.bluetooth.BluetoothAdapter.STATE_ON);
-        String[] names={"Bose QC Earbuds Ⅱ","WH-1000XM3","WF-1000XM3","Marshall Acton Ⅲ","LE_WF-1000XM3","WH-1000XM5"};
+        String[] names={"Bose QC Earbuds Ⅱ","WH-1000XM3","WF-1000XM3","Marshall Acton Ⅲ","JBL GO 3","AirPods (2nd generation)","AirPods (第三代)","HUAWEI FreeClip 2","LE_WF-1000XM3","WH-1000XM5"};
         Set<android.bluetooth.BluetoothDevice> paired=new HashSet<>();
         for(int i=0;i<names.length;i++) {
             android.bluetooth.BluetoothDevice d=bt.getRemoteDevice("10:10:25:12:30:0"+i);
@@ -144,7 +151,7 @@ public class Preview { public static class TestHome extends IslandActivity { int
            onePlusInsets(root);
            List<TextView> keys=new ArrayList<>();
            for(TextView v:find(root))if("控制".equals(v.getText().toString()))keys.add(v);
-           Assert.assertEquals(4, keys.size());
+           Assert.assertEquals(8, keys.size());
            collect(root,"paired");
            for(int i=0;i<3;i++){
              keys.get(i).performClick();
@@ -154,6 +161,15 @@ public class Preview { public static class TestHome extends IslandActivity { int
            Intent opened=Shadows.shadowOf(home).getNextStartedActivity();
            Assert.assertEquals("10:10:25:12:30:03",opened.getStringExtra("address"));
            Assert.assertTrue(opened.getComponent().getClassName().endsWith(".ActonActivity"));
+           keys.get(4).performClick();
+           Intent media=Shadows.shadowOf(home).getNextStartedActivity();
+           Assert.assertEquals("10:10:25:12:30:04",media.getStringExtra("address"));
+           Assert.assertTrue(media.getComponent().getClassName().endsWith(".MediaActivity"));
+           for (int i=5;i<8;i++) {
+              keys.get(i).performClick();
+              Assert.assertEquals(i,home.which);
+              Assert.assertEquals("10:10:25:12:30:0"+i,home.addr);
+           }
            Shadows.shadowOf(bt).setBondedDevices(Collections.emptySet());
            keys.get(2).performClick();
            AlertDialog dialog=ShadowAlertDialog.getLatestAlertDialog();

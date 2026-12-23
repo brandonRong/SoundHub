@@ -1,6 +1,10 @@
-声屿 1.0 · SoundHub
-Modified 2026-12-23. Based on PairFree v0.24.2 by Omega-Destroyer and contributors.
-https://github.com/Omega-Destroyer/PairFree/tree/v0.24.2
+声屿 1.1 · SoundHub
+Modified 2026-12-23. Based on PairFree v0.31.0 by Omega-Destroyer and contributors.
+https://github.com/Omega-Destroyer/PairFree/tree/v0.31.0
+
+SoundHub Android changes by brandonRong. https://github.com/brandonRong/SoundHub
+Personal product images are optional, belong to their respective owners and are not
+part of the GPL source distribution. Brand links are provided on the photo screen.
 
 Acton III interoperability reference · https://github.com/anpct/marshall-acton3-ble
 MIT License

@@ -33,8 +33,9 @@
         android:name="android.permission.INTERNET"
         tools:node="remove" />
 
-    <!-- Nothing leaves the phone except files the user exports: no cloud backup or device transfer. -->
+    <!-- No automatic uploads, cloud backups or device transfer. Browser and export are user actions. -->
     <queries>
+        <package android:name="com.huawei.smartaudio" />
         <package android:name="com.bose.bosemusic" />
         <package android:name="com.sony.songpal.mdr" />
         <package android:name="com.zoundindustries.marshallbt" />
@@ -54,6 +55,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".island.PhotoActivity" android:exported="false" />
+        <activity android:name=".island.MediaActivity" android:exported="false" />
+        <activity android:name=".island.FeedbackActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".island.ActonActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="false" android:launchMode="singleTask" />
 

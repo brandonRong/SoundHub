@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.viewinterop.AndroidView
+import io.github.omegadestroyer.pairfree.island.IslandArt
+import io.github.omegadestroyer.pairfree.island.IslandModels
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -255,6 +258,7 @@ private fun HomeScreen(
     onOpenSound: () -> Unit,
 ) {
     val form = model?.form ?: Form.EARBUDS
+    val portrait = remember(device.name) { IslandModels.identify(device.name) }
     val art = remember(state.firmware?.code, device.name, form) { deviceArt(state.firmware?.code, device.name, form) }
     TabContent {
         // Model name and connection state, and a button to switch earbuds.
@@ -270,6 +274,13 @@ private fun HomeScreen(
                 actions.switchEarbuds()
                 if (activity?.intent?.getBooleanExtra("island", false) == true) activity.finish()
             })
+        }
+
+        if (portrait >= 0) {
+            androidx.compose.runtime.key(portrait) {
+                AndroidView(factory = { IslandArt(it, portrait) },
+                    modifier = Modifier.fillMaxWidth().height(132.dp))
+            }
         }
 
         // The phone is not playing through these earbuds: offer to make it (issue #48).
@@ -319,7 +330,7 @@ private fun HomeScreen(
                 // The left earbud on the left and the right one on the right, in every language.
                 Physical {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        for (b in batteries) BatteryItem(b, Modifier.weight(1f))
+                        for (b in batteries) BatteryItem(if (portrait >= 0) b.copy(drawing = null) else b, Modifier.weight(1f))
                     }
                 }
             }

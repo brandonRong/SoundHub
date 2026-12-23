@@ -270,6 +270,7 @@ public final class ActonActivity extends Activity implements ActonLink.Listener 
     }
 
     @Override public void ready(Reading value, String detail) {
+        IslandLog.record(this, IslandModels.ACTON, IslandLog.Event.ACTON_READ);
         latest = value;
         state.setText("控制已连接  ·  " + suffix(peer));
         message.setText(detail);
@@ -280,7 +281,10 @@ public final class ActonActivity extends Activity implements ActonLink.Listener 
         controls(true);
     }
 
-    @Override public void disconnected(String reason) { idle(reason); }
+    @Override public void disconnected(String reason) {
+        IslandLog.record(this, IslandModels.ACTON, IslandLog.Event.ACTON_ERROR);
+        idle(reason);
+    }
 
     private void apply(Knob k, int value) {
         if (latest == null || value == latest.at(k) || !visible) return;
@@ -301,6 +305,7 @@ public final class ActonActivity extends Activity implements ActonLink.Listener 
 
     private void send(Knob k, int value) {
         busy("正在确认", "正在核对音箱返回的" + k.label + "档位。");
+        IslandLog.record(this, IslandModels.ACTON, IslandLog.Event.ACTON_WRITE);
         link.set(k, value);
     }
 

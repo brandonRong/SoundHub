@@ -22,18 +22,20 @@ import static io.github.omegadestroyer.pairfree.island.IslandModels.*;
 
 /** SoundHub's local device shelf. No polling, network, pairing or writes on launch. */
 @SuppressLint({"MissingPermission","SetTextI18n"})
-public abstract class IslandActivity extends Activity {
+public abstract class IslandActivity extends IslandPage {
     protected abstract void openAudio(int slot, String address);
     protected abstract void releaseAudio();
-    private final TextView[] state = new TextView[4];
-    private final TextView[] action = new TextView[4];
+    private final TextView[] state = new TextView[COUNT];
+    private final TextView[] action = new TextView[COUNT];
     private final ArrayList<List<BluetoothDevice>> matches = new ArrayList<>();
     private final ArrayList<BluetoothDevice> selectable = new ArrayList<>();
+    private final IslandArt[] photos = new IslandArt[COUNT];
+    private final Set<BluetoothDevice> live = new HashSet<>();
     private BluetoothAdapter adapter;
     private BluetoothProfile a2dp;
     private TextView summary, access;
-    private boolean on, visible, dark;
-    private int paper, ink, secondary, panel, mint, pine, tint, warm, pending = -1;
+    private boolean on, visible;
+    private int pending = -1;
     private SharedPreferences prefs;
     private final BluetoothProfile.ServiceListener listener = new BluetoothProfile.ServiceListener() {
         public void onServiceConnected(int profile, BluetoothProfile proxy) {
@@ -51,7 +53,7 @@ public abstract class IslandActivity extends Activity {
         prefs=getSharedPreferences("island", MODE_PRIVATE);
         BluetoothManager m=getSystemService(BluetoothManager.class);
         adapter=m==null?null:m.getAdapter();
-        for(int n=0;n<4;n++) matches.add(new ArrayList<>());
+        for(int n=0;n<COUNT;n++) matches.add(new ArrayList<>());
         if (b!=null) pending=b.getInt("pending",-1);
         build();
     }
@@ -73,7 +75,11 @@ public abstract class IslandActivity extends Activity {
             try { adapter.getProfileProxy(this, listener, BluetoothProfile.A2DP); } catch(SecurityException ignored) { }
         }
     }
-    @Override protected void onResume(){ super.onResume(); refresh(); }
+    @Override protected void onResume() {
+        super.onResume();
+        for (IslandArt photo : photos) photo.reload();
+        refresh();
+    }
     @Override protected void onStop() {
         visible=false;
         unregisterReceiver(changes);
@@ -85,43 +91,43 @@ public abstract class IslandActivity extends Activity {
         selectable.clear();
         on=false;
         int linked=0;
-        Set<BluetoothDevice> live=new HashSet<>();
+        live.clear();
         try {
             on=allowed() && adapter!=null && adapter.isEnabled();
             if(on) {
                 if(a2dp!=null)live.addAll(a2dp.getConnectedDevices());
+                Map<String,?> associations=prefs.getAll();
                 for(BluetoothDevice d:adapter.getBondedDevices()) {
                     if(d.getType()==BluetoothDevice.DEVICE_TYPE_LE)continue;
-                    int n=identify(d.getName());
-                    if(n<0)n=identify(d.getAlias());
-                    if(n<0 && ActonProtocol.matches(d.getName()))n=3;
-                    if(n<0) {
-                        BluetoothClass bc=d.getBluetoothClass();
-                        if(bc!=null && bc.getMajorDeviceClass()==BluetoothClass.Device.Major.AUDIO_VIDEO) selectable.add(d);
+                    String name=d.getName(), alias=d.getAlias();
+                    int n=resolve(name,alias,d.getAddress(),associations);
+                    if(n>=0) {
+                        matches.get(n).add(d);
                         continue;
                     }
-                    if(n!=3 || ActonProtocol.matches(d.getName()))matches.get(n).add(d);
-                }
-                for(int n=0;n<3;n++) {
-                    if(!matches.get(n).isEmpty())continue;
-                    String key=prefs.getString("device"+n,"");
-                    for(BluetoothDevice d:selectable) if(d.getAddress().equals(key))matches.get(n).add(d);
+                    BluetoothClass bc=d.getBluetoothClass();
+                    boolean audio=bc!=null && bc.getMajorDeviceClass()==BluetoothClass.Device.Major.AUDIO_VIDEO;
+                    boolean pods=name!=null && name.toLowerCase(Locale.ROOT).contains("airpods");
+                    if((audio || pods || live.contains(d)) && canAssociate(name)) selectable.add(d);
                 }
             }
         } catch(SecurityException lost) { on=false; }
-        for(int i=0;i<4;i++) {
+        for(int i=0;i<COUNT;i++) {
             List<BluetoothDevice> targets=matches.get(i);
             boolean active=on && !Collections.disjoint(live,targets);
             if(active)linked++;
             state[i].setText(!allowed()?"等待授权":!on?"蓝牙已关":active?"音频已连接":targets.isEmpty()?"尚未配对":targets.size()>1?"选择设备":"已配对");
             state[i].setTextColor(active?pine:secondary);
             action[i].setText(!allowed()?"授权":!on?"开启":targets.isEmpty()?"配对":"控制");
+            action[i].setContentDescription(NAME[i]+" "+action[i].getText());
+            state[i].setContentDescription(NAME[i]+" "+state[i].getText());
             action[i].setTextColor(active?paper:pine);
             action[i].setBackground(shape(active?pine:mint,18));
         }
-        summary.setText(!allowed()?"允许附近设备权限，读取已配对的耳机与音箱":!on?"打开蓝牙后，点按设备进入控制页":
-            linked>0?linked+" 台音频已连接  ·  点按设备调整声音":"点按设备进入控制页，长按查看原厂功能");
+        summary.setText(!allowed()?"允许「附近设备」权限后，显示蓝牙连接状态":!on?"请先开启蓝牙":
+            linked>0?linked+" 台音频已连接  ·  点照片可换图":"点设备进入控制，点照片可换图");
         access.setText(!allowed()?"授权蓝牙":"蓝牙设置");
+        access.setContentDescription(access.getText());
     }
     private void request(int n) {
         pending=n;
@@ -131,7 +137,8 @@ public abstract class IslandActivity extends Activity {
         super.onRequestPermissionsResult(req,perms,grants);
         if(req!=72)return;
         int n=pending;pending=-1;watchAudio();refresh();
-        if(allowed()){ if(n>=0 && n<=3) open(n); }
+        IslandLog.record(this,n,allowed()?IslandLog.Event.PERMISSION_GRANTED:IslandLog.Event.NO_PERMISSION);
+        if(allowed()){ if(n>=0 && n<COUNT) open(n); }
         else new AlertDialog.Builder(this).setTitle("需要附近设备权限")
             .setMessage("在应用权限中允许「附近设备」，才能识别并控制本机已配对的设备。")
             .setPositiveButton("应用设置",(d,i)->settings(true)).setNegativeButton("取消",null).show();
@@ -139,38 +146,62 @@ public abstract class IslandActivity extends Activity {
     private void open(int n) {
         if(!allowed()){request(n);return;}
         refresh();
-        if(!on){settings(false);return;}
+        if(!on){IslandLog.record(this,n,IslandLog.Event.BLUETOOTH_OFF);settings(false);return;}
         List<BluetoothDevice> choices=new ArrayList<>(matches.get(n));
         if(choices.size()==1){go(n,choices.get(0));return;}
         if(!choices.isEmpty()){pick(n,choices,false);return;}
+        IslandLog.record(this,n,IslandLog.Event.PAIR);
+        String note = isAirPods(n) ? "如果只显示 AirPods，用「关联设备」手动选择。第二代耳机型号为 A2031、A2032，第三代为 A2564、A2565。"
+                : n==ACTON ? "配对时选择音箱名，不要选带 LE 前缀的项目。"
+                : n==GO ? "请在手机媒体输出中选中这台音箱。"
+                : "设备已改名时，可手动关联。打开控制前请退出占用控制通道的原厂应用。";
         AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(NAME[n]+" 配对")
-            .setMessage("先在系统蓝牙中连接"+NAME[n]+"，再返回声屿。"+(n==3?"配对时选择音箱名，不要选带 LE 前缀的项目。":"请选择普通音频设备，关闭占用控制通道的原厂应用。"))
+            .setMessage("先在系统蓝牙中连接 "+NAME[n]+"，再返回声屿。"+note)
             .setPositiveButton("蓝牙设置",(d,i)->settings(false)).setNegativeButton("取消",null);
-        if(n!=3 && !selectable.isEmpty()) b.setNeutralButton("已改名",(d,i)->pick(n,new ArrayList<>(selectable),true));
+        if(n!=ACTON && !selectable.isEmpty()) b.setNeutralButton("关联设备",(d,i)->pick(n,new ArrayList<>(selectable),true));
         b.show();
     }
     private void pick(int n,List<BluetoothDevice> devices,boolean save) {
         if(!allowed())return;
         String[] lines=new String[devices.size()];
-        for(int i=0;i<devices.size();i++){
-            BluetoothDevice d=devices.get(i);
-            lines[i]=(d.getAlias()!=null?d.getAlias():d.getName())+"  ·  "+d.getAddress().substring(12);
-        }
+        devices.sort(Comparator.<BluetoothDevice,Boolean>comparing(d->!live.contains(d))
+                .thenComparing(BluetoothDevice::getAddress));
+        try {
+            for(int i=0;i<devices.size();i++) {
+                BluetoothDevice d=devices.get(i);
+                String name=d.getAlias()!=null?d.getAlias():d.getName();
+                lines[i]=(name==null?"蓝牙设备":name)+"  ·  "+d.getAddress().substring(12)
+                        +(live.contains(d)?"  ·  已连接":"");
+            }
+        } catch(SecurityException e) { refresh();return; }
         new AlertDialog.Builder(this).setTitle("请选择你的 "+NAME[n]).setItems(lines,(box,i)->{
             BluetoothDevice d=devices.get(i);
             if(!save){go(n,d);return;}
             new AlertDialog.Builder(this).setTitle("确认设备型号").setMessage("确认 "+lines[i]+" 是 "+NAME[n]+" 后再继续。长按卡片可解除关联。")
                 .setPositiveButton("关联",(a,j)->{
+                    refresh();
+                    if(!on || !selectable.contains(d)){message("配对信息已变化，请重新选择");return;}
                     SharedPreferences.Editor e=prefs.edit();
-                    for(int s=0;s<3;s++)if(d.getAddress().equals(prefs.getString("device"+s,""))) e.remove("device"+s);
-                    e.putString("device"+n,d.getAddress()).apply(); go(n,d);
+                    for(int s=0;s<COUNT;s++)if(d.getAddress().equals(prefs.getString("device"+s,""))) e.remove("device"+s);
+                    e.putString("device"+n,d.getAddress()).apply();
+                    IslandLog.record(this,n,IslandLog.Event.BIND);
+                    go(n,d);
                 }).setNegativeButton("取消",null).show();
         }).setNegativeButton("取消",null).show();
     }
     private void go(int slot,BluetoothDevice d) {
-        if(!allowed()){refresh();return;}
-        if(slot==3) startActivity(new Intent(this,ActonActivity.class).putExtra("address",d.getAddress()));
+        refresh();
+        if(!on || !matches.get(slot).contains(d)){
+            message("配对信息已变化，请重新选择");
+            return;
+        }
+        IslandLog.record(this,slot,IslandLog.Event.OPEN);
+        if(slot==GO) openMedia(slot,d.getAddress());
+        else if(slot==ACTON) startActivity(new Intent(this,ActonActivity.class).putExtra("address",d.getAddress()));
         else openAudio(slot,d.getAddress());
+    }
+    protected void openMedia(int slot, String address) {
+        startActivity(new Intent(this,MediaActivity.class).putExtra("slot",slot).putExtra("address",address));
     }
     private void settings(boolean app) {
         try {startActivity(app?new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())):new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));}
@@ -179,52 +210,55 @@ public abstract class IslandActivity extends Activity {
     private void vendor(int n) {
         Intent intent=getPackageManager().getLaunchIntentForPackage(PACKAGE[n]);
         if(intent!=null){
-            try {if(n<3)releaseAudio();startActivity(intent);return;}
+            try {if(n!=ACTON)releaseAudio();startActivity(intent);return;}
             catch(ActivityNotFoundException|SecurityException ignored){ }
         }
         new AlertDialog.Builder(this).setTitle(APP[n]).setMessage("未能打开原厂应用。请从手机应用商店查找并安装 "+APP[n]+"。")
             .setPositiveButton("知道了",null).show();
     }
+    private void photo(int n) {
+        startActivity(new Intent(this,PhotoActivity.class).putExtra("slot",n));
+    }
     private void detail(int n) {
-        AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(NAME[n]).setMessage(DETAIL[n]+"\n\n控制项按设备实际反馈显示。打开原厂耳机应用时，声屿会释放耳机控制连接，音乐仍由系统播放。")
-            .setPositiveButton("打开原厂应用",(d,i)->vendor(n)).setNegativeButton("关闭",null);
-        if(prefs.contains("device"+n))b.setNeutralButton("解除关联",(d,i)->{prefs.edit().remove("device"+n).apply();refresh();});
-        b.show();
-    }
-
-    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
-    private int color(int light,int night){return dark?night:light;}
-    private GradientDrawable shape(int c,int radius){
-        GradientDrawable g=new GradientDrawable();g.setColor(c);g.setCornerRadius(dp(radius));return g;
-    }
-    private TextView label(String s,int sp,int c,boolean bold){
-        TextView t=new TextView(this);t.setText(s);t.setTextSize(TypedValue.COMPLEX_UNIT_SP,sp);
-        t.setTextColor(c);t.setIncludeFontPadding(false);t.setGravity(Gravity.CENTER_VERTICAL);
-        if(bold)t.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));
-        return t;
-    }
-    private LinearLayout row(boolean vertical) {
-        LinearLayout v=new LinearLayout(this);v.setOrientation(vertical?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
-        v.setGravity(vertical?Gravity.START:Gravity.CENTER_VERTICAL);return v;
-    }
-    private LinearLayout.LayoutParams lp(int w,int h,int top){
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(w>0?dp(w):w,h>0?dp(h):h);p.topMargin=dp(top);return p;
-    }
-    private LinearLayout.LayoutParams flex(){return new LinearLayout.LayoutParams(0,-2,1);}
-    private void add(LinearLayout v,View child,int gap){v.addView(child,lp(-1,-2,gap));}
-    private void tap(View v,Runnable fn,String text){
-        v.setOnClickListener(x->fn.run());v.setFocusable(true);v.setContentDescription(text);
-        v.setForeground(new RippleDrawable(ColorStateList.valueOf(0x25158975),null,shape(Color.WHITE,18)));
-    }
-    private TextView button(String text,int fg,int bg,Runnable fn){
-        TextView b=label(text,14,fg,true);b.setMinHeight(dp(48));b.setMinWidth(dp(48));
-        b.setGravity(Gravity.CENTER);b.setPadding(dp(8),0,dp(8),0);b.setBackground(shape(bg,18));tap(b,fn,text);return b;
+        ArrayList<String> items=new ArrayList<>();
+        ArrayList<Runnable> handlers=new ArrayList<>();
+        if (APP[n]!=null) {
+            items.add("打开 "+APP[n]); handlers.add(()->vendor(n));
+        }
+        if (isAirPods(n) && allowed() && matches.get(n).size()==1) {
+            String address=matches.get(n).get(0).getAddress();
+            items.add("使用手机媒体控制"); handlers.add(()->openMedia(n,address));
+        }
+        items.add("功能说明"); handlers.add(()->new AlertDialog.Builder(this).setTitle(NAME[n])
+                .setMessage(DETAIL[n]+(APP[n]==null?"":"\n\n控制项以实际读数为准。打开原厂耳机应用会释放声屿的控制通道。"))
+                .setPositiveButton("知道了",null).show());
+        items.add("更换或恢复照片"); handlers.add(()->photo(n));
+        items.add("品牌资料"); handlers.add(()->browser(PRODUCT[n]));
+        if(prefs.contains("device"+n)) {
+            items.add("解除手动关联"); handlers.add(()->{
+                prefs.edit().remove("device"+n).apply();
+                IslandLog.record(this,n,IslandLog.Event.UNBIND);
+                refresh();
+            });
+        }
+        new AlertDialog.Builder(this).setTitle(BRAND[n]+"  "+NAME[n])
+                .setItems(items.toArray(new String[0]),(d,i)->handlers.get(i).run())
+                .setNegativeButton("关闭",null).show();
     }
     private void about(){
-        new AlertDialog.Builder(this).setTitle("声屿  1.0")
-            .setMessage("针对一加 13 的四台设备控制台\n\n首次使用请先在系统蓝牙中完成配对。长按设备卡片可查看功能说明。控制连接失败时，请退出占用设备的原厂应用。\n\n如需在锁屏后切换耳机降噪，可在耳机的设备页开启状态通知。若系统限制后台运行，可到应用设置检查电池用量和通知权限。\n\n本应用无需联网。设备信息保存在本机，诊断报告由你主动分享。\n\n基于 PairFree 0.24.2 修改，遵循 GNU GPL v3。Acton III 协议参考 anpct/marshall-acton3-ble（MIT）。本应用与各品牌无隶属关系。")
+        new AlertDialog.Builder(this).setTitle("声屿  1.1")
+            .setMessage("先在系统蓝牙中完成配对。点控制进入设备页，点照片可换图，长按卡片可查看功能说明。找不到已改名设备时，点配对再选「关联设备」。\n\n控制连接失败时，请先退出原厂应用。耳机状态通知和后台运行按需开启。媒体控制只在系统输出匹配时可用。\n\n本应用无联网权限。打开网页和提交反馈需由你操作。应用内的本机日志可暂停、清空和导出。\n\n基于 PairFree "+FeedbackReport.BASE+"，遵循 GNU GPL v3。Acton III 参考 anpct/marshall-acton3-ble（MIT）。本应用与各品牌无隶属关系。")
             .setPositiveButton("完成",null).setNeutralButton("应用设置",(d,i)->settings(true))
             .setNegativeButton("开源许可",(d,i)->licenses()).show();
+    }
+    private void updates() {
+        new AlertDialog.Builder(this).setTitle("版本与更新")
+            .setItems(new String[]{"声屿 1.1  ·  项目与更新记录","PairFree  ·  最新正式版",
+                    "对比 "+FeedbackReport.BASE+" 之后的改动"},(d,which)->{
+                if (which==0) browser(FeedbackReport.PROJECT);
+                else if(which==1) browser(FeedbackReport.UPSTREAM+"/releases/latest");
+                else browser(FeedbackReport.UPSTREAM+"/compare/"+FeedbackReport.BASE+"...main");
+            }).setNegativeButton("关闭",null).show();
     }
     private void licenses(){
         try(java.io.InputStream stream=getAssets().open("soundhub-notices.txt");
@@ -236,55 +270,94 @@ public abstract class IslandActivity extends Activity {
     }
     private void build(){
         Configuration conf=getResources().getConfiguration();
-        dark=(conf.uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
-        boolean compact=conf.screenWidthDp<360 || conf.fontScale>1.18f;
-        paper=color(0xfff5f4ed,0xff101916); ink=color(0xff162d29,0xffecf4ed); panel=color(0xfffffef9,0xff1e2b27);
-        secondary=color(0xff52645f,0xffb9ccc3);mint=color(0xffe0f0e9,0xff29493f);pine=color(0xff115443,0xff92e3c0);
-        tint=color(0xffe7eae0,0xff20362d);warm=color(0xffac4918,0xffffb47d);
-        getWindow().setDecorFitsSystemWindows(false);
-        ScrollView page=new ScrollView(this);page.setBackgroundColor(paper);page.setFillViewport(true);
-        page.setOnApplyWindowInsetsListener((v,in)->{
-            Insets a=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-            v.setPadding(a.left,a.top,a.right,a.bottom);return WindowInsets.CONSUMED;
-        });
-        LinearLayout body=row(true);int side=dp(Math.max(compact?12:20,(conf.screenWidthDp-520)/2));
-        body.setPadding(side,dp(20),side,dp(22));page.addView(body,new ScrollView.LayoutParams(-1,-2));
         LinearLayout heading=row(false);add(body,heading,0);
         LinearLayout word=row(true);heading.addView(word,flex());
         TextView eyebrow=label("SOUNDHUB",11,pine,true);eyebrow.setLetterSpacing(.2f);add(word,eyebrow,0);
         add(word,label("声屿",34,ink,true),3);
+        TextView feedback=button(compact?"反馈":"日志反馈",pine,mint,
+                ()->startActivity(new Intent(this,FeedbackActivity.class)));
+        heading.addView(feedback,lp(-2,-2,0));
+        heading.addView(new Space(this),lp(8,1,0));
         access=button("蓝牙设置",paper,pine,()->{if(allowed())settings(false);else request(-1);});
         heading.addView(access,lp(-2,-2,0));
         summary=label("",13,secondary,false);add(body,summary,11);
-        int[] backs={color(0xffe5eee9,0xffc3d8cf),color(0xfff4e7d7,0xffdfc6ab),color(0xffece9e0,0xffdad4c2),color(0xffe5ebee,0xffbfced0)};
-        for(int i=0;i<4;i++){
+        LinearLayout pair=null;
+        boolean grid=!compact && conf.screenWidthDp>=370;
+        boolean shortCard=grid && conf.screenWidthDp>=390 && conf.fontScale<=1.05f;
+        if(shortCard)body.setPadding(dp(Math.max(16,(conf.screenWidthDp-520)/2)),dp(14),
+                dp(Math.max(16,(conf.screenWidthDp-520)/2)),dp(20));
+        for(int i=0;i<COUNT;i++){
             final int n=i;
-            LinearLayout card=row(false);card.setBackground(shape(panel,24));int pad=dp(compact?10:12);
-            card.setPadding(pad,pad,pad,pad);add(body,card,i==0?20:12);
-            int size=compact?65:conf.screenWidthDp>=394?96:80;
-            IslandArt art=new IslandArt(this,i);art.setBackground(shape(backs[i],17));
-            card.addView(art,lp(size,size,0));
-            LinearLayout description=row(true);description.setPadding(dp(compact?9:15),0,dp(2),0);
-            card.addView(description,flex());
-            TextView brand=label(BRAND[i],11,i==3?warm:pine,true);brand.setLetterSpacing(.14f);add(description,brand,0);
-            add(description,label(NAME[i],compact?15:18,ink,true),4);
-            state[i]=label("",12,secondary,false);add(description,state[i],7);
-            LinearLayout buttons=row(true);card.addView(buttons,lp(-2,-2,0));
-            action[i]=button("控制",pine,mint,()->open(n));action[i].setContentDescription(NAME[n]+" 控制");
-            action[i].setPadding(0,0,0,0);buttons.addView(action[i],lp(compact?56:64,-2,0));
-            TextView official=button("原厂",secondary,Color.TRANSPARENT,()->detail(n));
-            official.setContentDescription(NAME[n]+" 原厂功能");official.setPadding(0,0,0,0);buttons.addView(official,lp(compact?56:64,-2,0));
+            LinearLayout card=row(grid);
+            card.setBackground(shape(panel,22));
+            int pad=dp(10);
+            if(shortCard)card.setPadding(dp(9),dp(9),dp(9),dp(9));
+            else card.setPadding(pad,grid?dp(5):pad,pad,grid?dp(7):pad);
+            if(grid) {
+                if(i%2==0){pair=row(false);pair.setBaselineAligned(false);add(body,pair,i==0?16:10);}
+                else pair.addView(new Space(this),lp(10,1,0));
+                pair.addView(card,flex());
+            } else add(body,card,i==0?16:10);
+            TextView brand=label(BRAND[i],11,i==ACTON?warm:pine,true);
+            brand.setLetterSpacing(.13f);
+            TextView name=label(NAME[i],grid?16:compact?15:17,ink,true);
+            state[i]=label("",12,secondary,false);
+            action[i]=button("控制",pine,mint,()->open(n));
+            action[i].setPadding(0,0,0,0);
+            TextView more=button(grid?"•••":"详情",secondary,Color.TRANSPARENT,()->detail(n));
+            more.setPadding(0,0,0,0);
+            more.setContentDescription(NAME[n]+" 详情");
+            photos[i]=new IslandArt(this,i);
+            tap(photos[i],()->photo(n),NAME[n]+" 更换照片");
+            photos[i].setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            photos[i].setOnLongClickListener(v -> {detail(n); return true;});
+            if(shortCard){
+                FrameLayout frame=new FrameLayout(this);
+                frame.addView(photos[i],new FrameLayout.LayoutParams(-1,-1));
+                more.setTextColor(0xff455e54);
+                more.setTextSize(12);
+                more.setGravity(Gravity.TOP|Gravity.END);
+                more.setPadding(0,dp(3),dp(6),0);
+                if(i==ACTON)more.setTextColor(0xff9baba6);
+                frame.addView(more,new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.END|Gravity.TOP));
+                card.addView(frame,lp(-1,88,0));
+                LinearLayout contents=row(false);
+                LinearLayout info=row(true);
+                info.setPadding(dp(2),0,dp(2),0);
+                brand.setTextSize(10);
+                name.setTextSize(14);
+                state[i].setTextSize(11);
+                add(info,brand,0);add(info,name,2);add(info,state[i],1);
+                contents.addView(info,flex());
+                contents.addView(action[i],lp(48,48,0));
+                add(card,contents,7);
+            }else if(grid){
+                LinearLayout top=row(false);
+                brand.setPadding(dp(3),0,0,0);top.addView(brand,flex());
+                top.addView(more,lp(48,48,0));add(card,top,0);
+                card.addView(photos[i],lp(-1,92,-2));
+                name.setPadding(dp(3),0,0,0);
+                add(card,name,8);
+                LinearLayout footer=row(false);
+                state[i].setPadding(dp(3),0,0,0);footer.addView(state[i],flex());
+                footer.addView(action[i],lp(54,-2,0));add(card,footer,4);
+            }else{
+                int size=compact?70:84;
+                card.addView(photos[i],lp(size,size,0));
+                LinearLayout info=row(true);
+                info.setPadding(dp(compact?9:12),0,dp(3),0);
+                card.addView(info,flex());
+                add(info,brand,0);add(info,name,4);add(info,state[i],7);
+                LinearLayout buttons=row(true);card.addView(buttons,lp(-2,-2,0));
+                buttons.addView(action[i],lp(58,-2,0));buttons.addView(more,lp(58,-2,0));
+            }
             tap(card,()->open(n),NAME[i]);
             card.setOnLongClickListener(v->{detail(n);return true;});
         }
-        LinearLayout foot=row(false);add(body,foot,18);
+        LinearLayout foot=row(false);add(body,foot,16);
         foot.addView(button("全部耳机",pine,tint,()->openAudio(-1,null)),flex());
-        foot.addView(new Space(this),lp(12,1,0));
+        foot.addView(new Space(this),lp(10,1,0));
         foot.addView(button("使用帮助",pine,tint,this::about),flex());
-        TextView note=label("基于 PairFree  ·  本机蓝牙控制",12,secondary,false);note.setGravity(Gravity.CENTER);add(body,note,18);
-        setContentView(page);
-        WindowInsetsController bar=getWindow().getInsetsController();
-        int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-        if(bar!=null)bar.setSystemBarsAppearance(dark?0:mask,mask);
+        add(body,button("版本与更新  ·  PairFree "+FeedbackReport.BASE,pine,Color.TRANSPARENT,this::updates),8);
     }
 }
